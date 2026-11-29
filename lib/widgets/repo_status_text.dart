@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../support/plural.dart';
 import '../support/repo_status.dart';
 
 /// One line about the local repository, e.g. "master · 2 uncommitted · 1 not deployed (elkuku.dev)".
@@ -7,20 +8,21 @@ String describeRepoStatus(RepoStatus status) {
   final parts = <String>[status.branch];
 
   if (status.uncommitted > 0) {
-    parts.add('${status.uncommitted} uncommitted');
+    parts.add(countLabel(status.uncommitted, 'uncommitted file'));
   }
 
   if (status.unpushed == null) {
     parts.add('no upstream');
   } else if (status.unpushed! > 0) {
-    parts.add('${status.unpushed} unpushed');
+    parts.add(countLabel(status.unpushed!, 'unpushed commit'));
   }
 
   if (status.deployRemote != null) {
     if (status.undeployed == null) {
       parts.add('not on ${status.deployRemote}');
     } else if (status.undeployed! > 0) {
-      parts.add('${status.undeployed} not deployed (${status.deployRemote})');
+      parts.add('${countLabel(status.undeployed!, 'commit')} not deployed '
+          '(${status.deployRemote})');
     }
   }
 

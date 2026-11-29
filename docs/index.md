@@ -31,7 +31,10 @@ features:
     details: Pushes the new commits to the deploy remote, e.g. Plesk, after showing what the push includes.
   - icon: 🖥️
     title: Server status
-    details: Shows a KMyServer health report beside the project list when that server is selected, with server-side status and actions on the project cards, temporary entries for server-only sites, and one-click creation plus deploy for projects that are not on the server. Host actions (backup, test mail) stay in the status pane, all with confirmations and streamed output.
+    details: Shows a KMyServer or Plesk health report beside the project list when that server is selected. KMyServer reports drive server-side badges, temporary entries for server-only sites, one-click creation and the allowlisted actions; Plesk reports are read-only. Host actions (backup, test mail) stay in the KMyServer status pane, all with confirmations and streamed output.
+  - icon: 🛡️
+    title: Version and security check
+    details: Runs read-only checks on startup: the active server's OS, Plesk and PHP versions plus apt security candidates, and every local project's Composer versions, outdated packages and advisories. Results are badges and full details in the project list, with a server summary card above it; refresh checks again. Counts are properly singular or plural, and panel log errors collapse until opened. Nothing is installed or updated.
   - icon: 🧭
     title: Open in …
     details: Opens a project in the browser, the file manager, a terminal, PhpStorm, VS Code, Kate or gitk.
@@ -45,5 +48,9 @@ features:
 ![The diff of a file](./screenshots/04_diff-light.png){.theme-light}
 ![The server status](./screenshots/08_server_status-dark.png){.theme-dark}
 ![The server status](./screenshots/08_server_status-light.png){.theme-light}
+![The read-only Plesk status](./screenshots/12_plesk_status-dark.png){.theme-dark}
+![The read-only Plesk status](./screenshots/12_plesk_status-light.png){.theme-light}
+![Version details in the list](./screenshots/13_version_check-dark.png){.theme-dark}
+![Version details in the list](./screenshots/13_version_check-light.png){.theme-light}
 
 </div>

@@ -14,6 +14,7 @@ import 'repo_status.dart';
 import 'server_api.dart';
 import 'settings.dart';
 import 'site_info.dart';
+import 'version_check.dart';
 
 /// Everything the app reads from outside: the settings file, the sites, the git
 /// repositories and the installed apps. The defaults are the real ones; tests and
@@ -41,6 +42,9 @@ class AppServices {
 
   /// Reads a server's report; the status screen replaces this in tests.
   final FetchServerHealth fetchServerHealth;
+
+  /// Runs the read-only version/security checks; tests replace this with sample data.
+  final CheckVersions checkVersions;
 
   /// Runs a command (ssh, git, gh) and streams its output; used to create sites.
   final RunFunction run;
@@ -72,6 +76,7 @@ class AppServices {
     PushFunction? push,
     RollbackFunction? rollback,
     FetchServerHealth? fetchServerHealth,
+    CheckVersions? checkVersions,
     RunFunction? run,
     Future<bool> Function(String path)? pathExists,
     List<(OpenInTarget, String)>? openInTargets,
@@ -89,6 +94,7 @@ class AppServices {
         push = push ?? Deployer().push,
         rollback = rollback ?? Deployer().rollback,
         fetchServerHealth = fetchServerHealth ?? ServerApi().health,
+        checkVersions = checkVersions ?? VersionCheckApi().checkAll,
         run = run ?? runCommand,
         pathExists = pathExists ??
             ((path) async =>

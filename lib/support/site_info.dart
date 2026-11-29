@@ -1,6 +1,7 @@
 import 'local_versions.dart';
 import 'repo_status.dart';
 import 'site.dart' show Site, SiteTarget;
+import 'version_check.dart' show ProjectVersion;
 
 class SiteInfo {
   final String url;
@@ -48,7 +49,25 @@ class SiteInfo {
   /// The setting this info was built from, so edits can write targets back.
   final Site? site;
 
-  const SiteInfo({
+  /// The last read-only security/version result for this project. Mutable so a
+  /// completed startup check can fill the already built rows without resetting them.
+  ProjectVersion? versionCheck;
+
+  /// True while this project's version/security result is being refreshed. Only
+  /// this row shows the small spinner; the rest of the list stays usable.
+  bool versionChecking = false;
+
+  /// Every asynchronous read behind this row. The main page waits for these when it
+  /// shows a loading overlay after switching servers.
+  List<Future> get loading => [
+        if (systemInfo != null) systemInfo!,
+        if (repoStatus != null) repoStatus!,
+        if (localVersions != null) localVersions!,
+        if (devInfo != null) devInfo!,
+        if (upstreamTime != null) upstreamTime!,
+      ];
+
+  SiteInfo({
     required this.url,
     required this.name,
     this.hasName = false,
@@ -64,6 +83,7 @@ class SiteInfo {
     this.upstreamTime,
     this.targets = const [],
     this.site,
+    this.versionCheck,
   });
 
   /// The target for [server] (a [Server.name]), or null if this project has none there.

@@ -1,3 +1,7 @@
+/// What kind of read-only health report a server has. KMyServer health comes from its
+/// [Server.sshHost]; Plesk needs its own SSH target so it never inherits KMyServer's write actions.
+enum ServerHealthKind { none, plesk }
+
 /// A server the sites can deploy to. Every site reaches it through a git remote of the same
 /// name in its local repository (e.g. `elkuku.dev` for the Plesk server, `kmyserver` for the
 /// new one), so switching the active server switches the deploy remote of all sites.
@@ -23,6 +27,13 @@ class Server {
   final String domainSuffix;
   final int? sitePort;
 
+  /// Opt-in health report for a non-KMyServer. Only Plesk is supported for now; it is kept
+  /// separate from [sshHost] because that field also gates all KMyServer write actions.
+  final ServerHealthKind healthKind;
+
+  /// The SSH target for a non-KMyServer health check, e.g. `root@example.com`. No password.
+  final String healthSshHost;
+
   const Server({
     required this.name,
     required this.remote,
@@ -31,15 +42,36 @@ class Server {
     this.baseUrl = '',
     this.domainSuffix = '',
     this.sitePort,
+    this.healthKind = ServerHealthKind.none,
+    this.healthSshHost = '',
   });
 
-  /// New sites can be created on it from a template.
-  bool get isKMyServer => sshHost.isNotEmpty;
+  bool get isPlesk => healthKind == ServerHealthKind.plesk;
+
+  /// New sites can be created on it from a template. An explicit Plesk health target
+  /// always wins, even if an older setting also has an SSH host: Plesk gets no write actions.
+  bool get isKMyServer => !isPlesk && sshHost.isNotEmpty;
+
+  /// Whether this server has a read-only report to show.
+  bool get hasHealthCheck =>
+      isKMyServer || (isPlesk && healthSshHost.isNotEmpty);
+
+  /// The SSH target used by the health check, never by the write-action allowlist.
+  String get healthTarget => isPlesk ? healthSshHost : sshHost;
+
+  /// A health SSH target is `user@host`; no passwords, ports or shell arguments are accepted.
+  static String? healthHostError(String text) {
+    final value = text.trim();
+    if (value.isEmpty) return 'Enter the SSH target, e.g. root@example.com';
+    if (!RegExp(r'^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$').hasMatch(value)) {
+      return 'Use user@host (no password or port)';
+    }
+    return null;
+  }
 
   /// The configured URL, or the one derived from legacy fields. Old settings stay
   /// usable; editing a server writes [baseUrl] only.
-  String get effectiveBaseUrl =>
-      baseUrl.isNotEmpty ? baseUrl : _legacyBaseUrl;
+  String get effectiveBaseUrl => baseUrl.isNotEmpty ? baseUrl : _legacyBaseUrl;
 
   /// False until a valid base URL is configured; such servers are flagged in the UI.
   bool get hasUrl => urlError(effectiveBaseUrl) == null;
@@ -134,6 +166,10 @@ class Server {
       baseUrl: text('baseUrl'),
       domainSuffix: text('domainSuffix'),
       sitePort: json['sitePort'] is int ? json['sitePort'] : null,
+      healthKind: text('healthKind') == 'plesk'
+          ? ServerHealthKind.plesk
+          : ServerHealthKind.none,
+      healthSshHost: text('healthSshHost'),
     );
   }
 
@@ -148,6 +184,9 @@ class Server {
         if (baseUrl.isEmpty && domainSuffix.isNotEmpty)
           'domainSuffix': domainSuffix,
         if (baseUrl.isEmpty && sitePort != null) 'sitePort': sitePort,
+        // KMyServer health is implied by sshHost; only Plesk needs an explicit target.
+        if (isPlesk) 'healthKind': 'plesk',
+        if (healthSshHost.isNotEmpty) 'healthSshHost': healthSshHost,
       };
 
   @override
@@ -159,9 +198,11 @@ class Server {
       other.sshPort == sshPort &&
       other.baseUrl == baseUrl &&
       other.domainSuffix == domainSuffix &&
-      other.sitePort == sitePort;
+      other.sitePort == sitePort &&
+      other.healthKind == healthKind &&
+      other.healthSshHost == healthSshHost;
 
   @override
-  int get hashCode => Object.hash(
-      name, remote, sshHost, sshPort, baseUrl, domainSuffix, sitePort);
+  int get hashCode => Object.hash(name, remote, sshHost, sshPort, baseUrl,
+      domainSuffix, sitePort, healthKind, healthSshHost);
 }

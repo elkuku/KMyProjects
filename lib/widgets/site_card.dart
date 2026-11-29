@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../support/local_versions.dart';
+import '../support/plural.dart';
 import '../support/repo_status.dart';
 import '../support/server_health.dart' show SiteHealth;
 import '../support/site_info.dart';
+import '../support/version_check.dart'
+    show OutdatedPackage, ProjectVersion, ProjectVersionStatus, SecurityAdvisory;
 import 'repo_status_text.dart';
 import 'site_row_action.dart'
     show SiteActionBar, SiteActionPlace, SiteRowAction;
@@ -97,6 +100,16 @@ class _SiteCardState extends State<SiteCard> {
                         if (widget.serverHealths.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           _serverStatuses(context, compact: true),
+                        ],
+                        if (widget.site.versionChecking) ...[
+                          const SizedBox(height: 4),
+                          const Tooltip(
+                            message: 'Checking versions and advisories…',
+                            child: _VersionSpinner(),
+                          ),
+                        ] else if (widget.site.versionCheck case final check?) ...[
+                          const SizedBox(height: 4),
+                          _VersionCheckBadges(check: check),
                         ],
                       ],
                     ),
@@ -194,6 +207,16 @@ class _SiteCardState extends State<SiteCard> {
         children: [
           if (widget.serverHealths.isNotEmpty)
             _serverStatuses(context, compact: false),
+          if (widget.site.versionChecking) ...[
+            const SizedBox(height: 8),
+            const Tooltip(
+              message: 'Checking versions and advisories…',
+              child: _VersionSpinner(),
+            ),
+          ] else if (widget.site.versionCheck case final check?) ...[
+            const SizedBox(height: 8),
+            _VersionCheckDetails(check: check),
+          ],
           const SizedBox(height: 8),
           _Versions(site: widget.site),
           if (widget.site.repoStatus != null) ...[
@@ -450,6 +473,251 @@ class _IncompleteBanner extends StatelessWidget {
       dense: true,
     );
   }
+}
+
+/// Compact security/version badges for a collapsed project row.
+class _VersionCheckBadges extends StatelessWidget {
+  final ProjectVersion check;
+
+  const _VersionCheckBadges({required this.check});
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: versionCheckBadges(context, check),
+      );
+}
+
+/// Everything the read-only check found for one project, in the expanded row.
+/// Nothing is truncated here: this replaces the separate version check screen.
+class _VersionCheckDetails extends StatelessWidget {
+  final ProjectVersion check;
+
+  const _VersionCheckDetails({required this.check});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final badges = versionCheckBadges(context, check);
+    final latest = check.symfonyLatest;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Version / security check',
+          style: theme.textTheme.labelSmall
+              ?.copyWith(color: colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 4, children: badges),
+        if (check.error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(check.error!,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.error)),
+          ),
+        if (check.hasComposer) ...[
+          if (check.repoPath.isNotEmpty)
+            _DetailRow(label: 'Local repo', value: check.repoPath),
+          if (check.phpConstraint != null)
+            _DetailRow(label: 'PHP constraint', value: check.phpConstraint!),
+          if (check.symfony != null)
+            _DetailRow(
+              label: 'Symfony',
+              value: latest == null ? check.symfony! : '${check.symfony} → $latest',
+            ),
+          if (check.advisories.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _SubTitle(
+              'URGENT: ${countLabel(check.advisories.length, 'security advisory', 'security advisories')}',
+              urgent: true,
+            ),
+            for (final advisory in check.advisories)
+              _AdvisoryLine(advisory: advisory),
+          ],
+          if (check.outdated.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _SubTitle(countLabel(check.outdated.length, 'outdated package')),
+            for (final package in check.outdated) _PackageLine(package: package),
+          ],
+          if (check.outdated.isEmpty && check.advisories.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('Everything is current.'),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SubTitle extends StatelessWidget {
+  final String text;
+  final bool urgent;
+
+  const _SubTitle(this.text, {this.urgent = false});
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: urgent ? Theme.of(context).colorScheme.error : null,
+        ),
+      );
+}
+
+class _DetailRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _DetailRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 110,
+              child: Text(label,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            Expanded(child: Text(value)),
+          ],
+        ),
+      );
+}
+
+class _AdvisoryLine extends StatelessWidget {
+  final SecurityAdvisory advisory;
+
+  const _AdvisoryLine({required this.advisory});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2, right: 6),
+            child: Icon(Icons.warning_amber, size: 14, color: colors.error),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${advisory.package} · ${advisory.id}',
+                    style: TextStyle(color: colors.error, fontSize: 12)),
+                if (advisory.title.isNotEmpty)
+                  Text(advisory.title, style: const TextStyle(fontSize: 12)),
+                if (advisory.affectedVersions.isNotEmpty)
+                  Text('Affected: ${advisory.affectedVersions}',
+                      style: const TextStyle(fontSize: 11)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PackageLine extends StatelessWidget {
+  final OutdatedPackage package;
+
+  const _PackageLine({required this.package});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 180,
+              child: Text(package.name, style: const TextStyle(fontSize: 12)),
+            ),
+            Expanded(
+              child: Text(
+                '${package.version} → ${package.latest}'
+                '${package.direct ? ' · direct' : ''}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+/// Badges shared by the collapsed row and the expanded details.
+List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check) {
+  final colors = Theme.of(context).colorScheme;
+  final error = (colors.errorContainer, colors.onErrorContainer);
+  final warning = _warningColors(context);
+
+  final badges = <Widget>[
+    if (check.advisories.isNotEmpty)
+      InfoBadge(
+        icon: Icons.warning_amber,
+        text: 'URGENT: ${advisoryCount(check.advisories.length)}',
+        tooltip: check.advisories
+            .map((advisory) => '${advisory.package}: ${advisory.id}')
+            .join('\n'),
+        background: error.$1,
+        foreground: error.$2,
+        dense: true,
+      ),
+    if (check.hasComposer && check.outdated.isNotEmpty)
+      InfoBadge(
+        icon: Icons.update,
+        text: countLabel(check.outdated.length, 'outdated package'),
+        tooltip: check.outdated
+            .map((package) => '${package.name} ${package.version} → ${package.latest}')
+            .join('\n'),
+        background: warning.$1,
+        foreground: warning.$2,
+        dense: true,
+      ),
+    if (check.symfonyLatest case final latest?)
+      if (check.symfony != null && latest != check.symfony)
+        InfoBadge(
+          icon: Icons.layers_outlined,
+          text: 'Symfony ${check.symfony} → $latest',
+          background: warning.$1,
+          foreground: warning.$2,
+          dense: true,
+        ),
+    if (check.status == ProjectVersionStatus.noComposer)
+      const InfoBadge(
+        icon: Icons.folder_off_outlined,
+        text: 'No composer.lock',
+        dense: true,
+      ),
+    if (check.status == ProjectVersionStatus.error)
+      InfoBadge(
+        icon: Icons.error_outline,
+        text: 'Check failed',
+        background: error.$1,
+        foreground: error.$2,
+        dense: true,
+      ),
+  ];
+
+  // A successful check with nothing to report is a single quiet badge.
+  if (badges.isEmpty) {
+    return const [
+      InfoBadge(icon: Icons.verified_outlined, text: 'Up to date', dense: true),
+    ];
+  }
+  return badges;
 }
 
 class _VersionSpinner extends StatelessWidget {

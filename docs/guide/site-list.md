@@ -59,6 +59,28 @@ repository that also holds an Android app. The compose files are read from both 
 no compose database image but `.env` or `.env.local` contains a `DATABASE_URL`, the platform is
 recognized from its scheme (without a version). No credential value is stored in the app.
 
+### Version and security check
+
+The read-only check runs once on startup, again on a server switch and whenever **Refresh** (⟳) is
+pressed. Its result is part of this list, not a separate screen:
+
+- a summary card above the projects shows the selected server's OS, Plesk and PHP CLI/FPM versions
+  and its apt update candidates; candidates from a `-security` origin are marked **URGENT**;
+- each project row gets compact badges for advisories, outdated packages, a newer Symfony version and
+  failed checks. Expanding the row shows the repository, PHP constraint, Symfony/latest version,
+  aligned package/version columns and one advisory per line with CVE ID, title and affected versions.
+  Nothing is truncated.
+
+Counts are singular or plural as appropriate (`1 advisory`, `2 advisories`). Projects without
+`composer.lock` and failed checks stay visible with their reason. The server summary is skipped when
+no health target is selected; local projects are still checked. Only the summary and rows still being
+refreshed show a spinner; the rest of the window stays usable. Nothing is installed, updated, pushed
+or committed, and no password is stored. See
+[Servers](./servers#version-and-security-check) for the server-side script.
+
+![Version details in the list](../screenshots/13_version_check-dark.png){.theme-dark}
+![Version details in the list](../screenshots/13_version_check-light.png){.theme-light}
+
 ## Repository status
 
 The line at the bottom shows the branch of the local repository and what is pending:
@@ -114,6 +136,7 @@ shows only after a `git fetch`.
 | ＋ | Adds a site, see [Managing sites](./settings). |
 | ☀️ 🌙 Ⓐ | The theme: light, dark or following the system. Each click switches to the next one. |
 | ⟳ | Reads all versions and repositories again. |
+| ↻ | Runs the [version and security check](#version-and-security-check). |
 
 ::: tip
 The screenshots in this documentation follow its theme: switch it with the toggle at the top.

@@ -1,0 +1,261 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kuku_project_checker/main.dart';
+import 'package:kuku_project_checker/support/app_services.dart';
+import 'package:kuku_project_checker/support/preferences.dart';
+import 'package:kuku_project_checker/support/repo_status.dart';
+import 'package:kuku_project_checker/support/server.dart';
+import 'package:kuku_project_checker/support/server_health.dart';
+import 'package:kuku_project_checker/support/settings.dart';
+import 'package:kuku_project_checker/support/site.dart';
+import 'package:kuku_project_checker/support/site_info.dart';
+import 'package:kuku_project_checker/support/version_check.dart';
+
+const plesk = Server(
+  name: 'Plesk elkuku.dev',
+  remote: 'elkuku.dev',
+  baseUrl: 'https://elkuku.dev',
+  healthKind: ServerHealthKind.plesk,
+  healthSshHost: 'root@server.elkuku.dev',
+);
+
+final site = Site(
+  name: '4E Ecuador',
+  repoPath: '~/repos/4e-website',
+  githubRepo: 'https://github.com/elkuku/4e-website',
+  targets: const [
+    SiteTarget(name: 'prod', url: 'https://4e.example.com', deployRemote: 'prod'),
+  ],
+);
+
+final secondSite = Site(
+  name: 'KGPSDiary',
+  repoPath: '~/repos/KGPSDiary',
+  githubRepo: 'https://github.com/elkuku/KGPSDiary',
+  targets: const [
+    SiteTarget(name: 'prod', url: 'https://diary.example.com', deployRemote: 'prod'),
+  ],
+);
+
+VersionReport report() => VersionReport(
+      generatedAt: DateTime.utc(2026, 11, 29, 15),
+      server: const ServerVersion(
+        host: 'server.elkuku.dev',
+        os: 'Debian GNU/Linux 13 (trixie)',
+        plesk: 'Product version: Plesk Obsidian 18.0.82.5',
+        phpCli: 'PHP 8.5.13 (cli)',
+        phpFpm: 'php85-fpm',
+        updates: [
+          PackageUpdate(
+              name: 'php85-cli',
+              version: '8.5.14-1',
+              origin: 'o=Debian,a=stable-security',
+              security: true),
+        ],
+      ),
+      projects: [
+        ProjectVersion(
+          name: '4E Ecuador',
+          repoPath: '/home/elkuku/repos/4e-website',
+          phpConstraint: '>=8.4',
+          symfony: '8.1.11',
+          outdated: const [
+            OutdatedPackage(
+                name: 'symfony/http-kernel',
+                version: '8.1.11',
+                latest: '8.2.0',
+                direct: true),
+          ],
+          advisories: const [
+            SecurityAdvisory(
+              package: 'symfony/framework-bundle',
+              id: 'CVE-2026-133745',
+              title: 'Security bypass',
+              affectedVersions: '>=8.0,<8.1.12',
+            ),
+          ],
+        ),
+        const ProjectVersion(
+          name: 'KGPSDiary',
+          repoPath: '/home/elkuku/repos/KGPSDiary',
+          status: ProjectVersionStatus.noComposer,
+          error: 'No composer.lock in this repository',
+        ),
+      ],
+    );
+
+class _Preferences extends Preferences {
+  @override
+  Future<ThemeMode> readThemeMode() async => ThemeMode.light;
+
+  @override
+  Future<void> writeThemeMode(ThemeMode mode) async {}
+
+  @override
+  Future<(List<Server>, String)> readServers() async => ([plesk], plesk.name);
+}
+
+class _Settings extends Settings {
+  @override
+  Future<List<Site>> readSettings() async => [site, secondSite];
+}
+
+ServerHealth sampleHealth() => ServerHealth.fromJson({
+      'schema': 1,
+      'generatedAt': '2026-11-29T15:00:00Z',
+      'host': 'server.elkuku.dev',
+      'problems': 0,
+      'system': {
+        'os': 'Debian',
+        'kernel': '6',
+        'uptime': '',
+        'rebootRequired': false,
+        'rebootPackages': [],
+      },
+      'services': [],
+      'failedUnits': [],
+      'disk': [],
+      'memory': {'total': '', 'used': ''},
+      'updates': {'pending': 0, 'lastUnattended': ''},
+      'security': {
+        'supported': false,
+        'bannedNow': 0,
+        'bannedTotal': 0,
+        'listening': [],
+        'firewall': [],
+      },
+      'backup': {
+        'supported': false,
+        'ok': true,
+        'lastOk': '',
+        'ageHours': 0,
+        'sets': 0,
+      },
+      'mail': {
+        'supported': false,
+        'configured': false,
+        'ok': false,
+        'last': '',
+      },
+      'sites': [],
+    });
+
+Future<void> showApp(WidgetTester tester,
+    {Future<VersionReport> Function()? check,
+    VersionReport? initialReport,
+    bool autoVersionCheck = true,
+    bool settle = true}) async {
+  tester.view.physicalSize = const Size(1200, 1800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+
+  final runCheck = check ?? () async => report();
+  await tester.pumpWidget(MyApp(
+    preferences: _Preferences(),
+    initialVersionReport: initialReport,
+    autoVersionCheck: autoVersionCheck,
+    services: AppServices(
+      settings: _Settings(),
+      fetchInfo: (_) async =>
+          const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+      checkRepo: (_, __) async => const RepoStatus(branch: 'master', uncommitted: 0),
+      readLocal: (_) async => throw Exception('none'),
+      openInTargets: const [],
+      fetchServerHealth: (_) async => sampleHealth(),
+      checkVersions: (_, __) => runCheck(),
+    ),
+  ));
+  if (settle) {
+    await tester.pumpAndSettle();
+  }
+}
+
+void main() {
+  testWidgets('the check fills the summary card and the project rows',
+      (tester) async {
+    var checked = 0;
+    await showApp(tester, check: () async {
+      checked++;
+      return report();
+    });
+
+    expect(checked, 1);
+    expect(find.byTooltip('Version check'), findsNothing);
+    expect(find.text('URGENT: 2 issues'), findsOneWidget);
+    expect(find.text('Product version: Plesk Obsidian 18.0.82.5'), findsOneWidget);
+    expect(find.text('PHP CLI'), findsOneWidget);
+    expect(find.text('URGENT: 1 security update'), findsOneWidget);
+    expect(find.text('URGENT: 1 advisory'), findsOneWidget);
+    expect(find.text('No composer.lock'), findsOneWidget);
+  });
+
+  testWidgets('the expanded row has every project detail, with no page to open',
+      (tester) async {
+    await showApp(tester);
+
+    await tester.tap(find.byTooltip('Show details').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('URGENT: 1 security advisory'), findsOneWidget);
+    expect(find.textContaining('CVE-2026-133745'), findsOneWidget);
+    expect(find.text('Affected: >=8.0,<8.1.12'), findsOneWidget);
+    expect(find.text('1 outdated package'), findsWidgets);
+    expect(find.textContaining('symfony/http-kernel'), findsOneWidget);
+    expect(find.text('>=8.4'), findsOneWidget);
+    expect(find.text('8.1.11 → 8.2.0'), findsOneWidget);
+  });
+
+  testWidgets('refresh reruns the checks and keeps the rows in place',
+      (tester) async {
+    var checked = 0;
+    await showApp(tester, check: () async {
+      checked++;
+      return report();
+    });
+
+    await tester.tap(find.byTooltip('Refresh sites, server status and checks'));
+    await tester.pumpAndSettle();
+
+    expect(checked, 2);
+    expect(find.text('URGENT: 1 advisory'), findsOneWidget);
+  });
+
+  testWidgets('a pending check only spins in the summary and affected rows',
+      (tester) async {
+    final gate = Completer<VersionReport>();
+    await showApp(tester, check: () => gate.future, settle: false);
+
+    // Let the row and health futures settle, but not the gated check.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text('Checking the server and saved projects…'), findsOneWidget);
+    expect(find.byTooltip('Checking versions and advisories…'), findsWidgets);
+    expect(find.textContaining('Switching server…'), findsNothing);
+    expect(find.textContaining('data…'), findsNothing);
+
+    gate.complete(report());
+    await tester.pumpAndSettle();
+    expect(find.text('URGENT: 2 issues'), findsOneWidget);
+  });
+
+  testWidgets('a failed check reports the error without losing the list',
+      (tester) async {
+    var checked = 0;
+    await showApp(tester, initialReport: report(), check: () async {
+      checked++;
+      if (checked == 2) throw 'composer is not installed';
+      return report();
+    });
+
+    await tester.tap(find.byTooltip('Refresh sites, server status and checks'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Version check failed: composer is not installed'),
+        findsOneWidget);
+    expect(find.text('URGENT: 2 issues'), findsOneWidget);
+  });
+}

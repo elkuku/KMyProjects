@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../support/deployer.dart' show RunFunction;
+import '../support/panel_log.dart';
+import '../support/plural.dart';
 import '../support/server.dart';
 import '../support/server_actions.dart';
 import '../support/server_api.dart';
@@ -11,7 +13,8 @@ import 'changes_screen.dart' show monoTextStyle;
 typedef RunServerAction = Future<bool> Function(ServerAction action);
 typedef NewSiteFromServer = Future<void> Function();
 
-/// One KMyServer server: a read-only report plus the allowlisted actions in [ServerAction].
+/// One server: a read-only report plus, on a KMyServer, the allowlisted actions in
+/// [ServerAction]. A Plesk server receives an empty [actions] list.
 ///
 /// The [report] and its [onReload] are owned by the parent so the main screen can share the
 /// site statuses with the site list. The standalone screen uses [_ServerStatusLoader] below.
@@ -20,6 +23,9 @@ class ServerStatusPanel extends StatelessWidget {
   final Future<ServerHealth> report;
   final VoidCallback onReload;
   final RunFunction run;
+
+  /// Plesk has a read-only report only; callers pass an empty list for it.
+  final List<ServerAction> actions;
 
   /// The existing new-site wizard, linked here so site creation stays in one place.
   final NewSiteFromServer? onNewSite;
@@ -30,6 +36,7 @@ class ServerStatusPanel extends StatelessWidget {
     required this.report,
     required this.onReload,
     required this.run,
+    this.actions = ServerAction.serverActions,
     this.onNewSite,
   });
 
@@ -103,6 +110,7 @@ class ServerStatusPanel extends StatelessWidget {
             return ServerStatusReport(
               report: snapshot.data!,
               onAction: (action) => _runAction(context, action),
+              actions: actions,
               onNewSite: onNewSite,
             );
           },
@@ -117,12 +125,14 @@ class _ServerStatusLoader extends StatefulWidget {
   final Server server;
   final FetchServerHealth fetch;
   final RunFunction run;
+  final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
 
   const _ServerStatusLoader({
     required this.server,
     required this.fetch,
     required this.run,
+    this.actions = ServerAction.serverActions,
     this.onNewSite,
   });
 
@@ -157,6 +167,7 @@ class _ServerStatusLoaderState extends State<_ServerStatusLoader> {
         report: report,
         onReload: _reload,
         run: widget.run,
+        actions: widget.actions,
         onNewSite: widget.onNewSite,
       );
 }
@@ -166,6 +177,7 @@ class ServerStatusScreen extends StatelessWidget {
   final Server server;
   final FetchServerHealth fetch;
   final RunFunction run;
+  final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
 
   const ServerStatusScreen({
@@ -173,6 +185,7 @@ class ServerStatusScreen extends StatelessWidget {
     required this.server,
     required this.fetch,
     required this.run,
+    this.actions = ServerAction.serverActions,
     this.onNewSite,
   });
 
@@ -190,6 +203,7 @@ class ServerStatusScreen extends StatelessWidget {
           server: server,
           fetch: fetch,
           run: run,
+          actions: actions,
           onNewSite: onNewSite,
         ),
       ),
@@ -200,12 +214,14 @@ class ServerStatusScreen extends StatelessWidget {
 class ServerStatusReport extends StatelessWidget {
   final ServerHealth report;
   final RunServerAction onAction;
+  final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
 
   const ServerStatusReport({
     super.key,
     required this.report,
     required this.onAction,
+    this.actions = ServerAction.serverActions,
     this.onNewSite,
   });
 
@@ -222,7 +238,7 @@ class ServerStatusReport extends StatelessWidget {
         children: [
           _Section(
             title: report.host.isEmpty ? 'Server' : report.host,
-            subtitle: 'Checked $generated · ${report.problems} problem(s)',
+            subtitle: 'Checked $generated · ${countLabel(report.problems, 'problem')}',
             children: [
               if (warnings.isEmpty)
                 const _StatusLine(
@@ -230,13 +246,23 @@ class ServerStatusReport extends StatelessWidget {
               for (final warning in warnings)
                 _StatusLine(ok: false, label: warning, value: ''),
               const SizedBox(height: 4),
-              _Actions(
-                actions: ServerAction.serverActions,
-                onAction: onAction,
-                onNewSite: onNewSite,
-              ),
+              if (actions.isNotEmpty || onNewSite != null)
+                _Actions(
+                  actions: actions,
+                  onAction: onAction,
+                  onNewSite: onNewSite,
+                ),
             ],
           ),
+          if (report.isPlesk)
+            _Section(
+              title: 'Plesk',
+              children: [
+                _Row(label: 'Version', value: report.pleskVersion),
+              ],
+            ),
+          if (report.panelErrors.isNotEmpty)
+            _PanelErrors(lines: report.panelErrors),
           _Section(
             title: 'System',
             children: [
@@ -284,56 +310,61 @@ class ServerStatusReport extends StatelessWidget {
             ],
           ),
           _Section(
-            title: 'Updates, security',
+            title: report.security.supported ? 'Updates, security' : 'Updates',
             children: [
               _Row(
                   label: 'OS updates',
                   value: '${report.updates.pending} pending'),
-              _Row(
-                  label: 'Last unattended upgrade',
-                  value: report.updates.lastUnattended),
-              _Row(
-                label: 'fail2ban sshd',
-                value:
-                    '${report.security.bannedNow} banned now, ${report.security.bannedTotal} total',
-              ),
-              _Row(
-                label: 'Listening ports',
-                value: report.security.listening.join(', '),
-              ),
-              _Row(
-                label: 'Firewall',
-                value: report.security.firewall.join(', '),
-              ),
+              if (report.updates.lastUnattended.isNotEmpty)
+                _Row(
+                    label: 'Last unattended upgrade',
+                    value: report.updates.lastUnattended),
+              if (report.security.supported) ...[
+                _Row(
+                  label: 'fail2ban sshd',
+                  value:
+                      '${report.security.bannedNow} banned now, ${report.security.bannedTotal} total',
+                ),
+                _Row(
+                  label: 'Listening ports',
+                  value: report.security.listening.join(', '),
+                ),
+                _Row(
+                  label: 'Firewall',
+                  value: report.security.firewall.join(', '),
+                ),
+              ],
             ],
           ),
-          _Section(
-            title: 'Backup',
-            children: [
-              _StatusLine(
-                ok: report.backup.ok,
-                label: report.backup.lastOk.isEmpty
-                    ? 'No backup yet'
-                    : 'Last ok ${report.backup.lastOk} '
-                        '(${report.backup.ageHours} h ago, ${report.backup.sets} sets)',
-                value: '',
-              ),
-            ],
-          ),
-          _Section(
-            title: 'Mail',
-            children: [
-              _StatusLine(
-                ok: report.mail.configured && report.mail.ok,
-                label: report.mail.configured
-                    ? 'Send-only mail'
-                    : 'Mail is not set up',
-                value: report.mail.last.isEmpty
-                    ? 'nothing sent yet'
-                    : report.mail.last,
-              ),
-            ],
-          ),
+          if (report.backup.supported)
+            _Section(
+              title: 'Backup',
+              children: [
+                _StatusLine(
+                  ok: report.backup.ok,
+                  label: report.backup.lastOk.isEmpty
+                      ? 'No backup yet'
+                      : 'Last ok ${report.backup.lastOk} '
+                          '(${report.backup.ageHours} h ago, ${report.backup.sets} sets)',
+                  value: '',
+                ),
+              ],
+            ),
+          if (report.mail.supported)
+            _Section(
+              title: 'Mail',
+              children: [
+                _StatusLine(
+                  ok: report.mail.configured && report.mail.ok,
+                  label: report.mail.configured
+                      ? 'Send-only mail'
+                      : 'Mail is not set up',
+                  value: report.mail.last.isEmpty
+                      ? 'nothing sent yet'
+                      : report.mail.last,
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -482,6 +513,91 @@ class _StatusLine extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Panel errors are diagnostic detail, so the list stays collapsed until asked for.
+class _PanelErrors extends StatelessWidget {
+  final List<String> lines;
+
+  const _PanelErrors({required this.lines});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final entries = lines.map(parsePanelError).toList();
+
+    return Card(
+      child: ExpansionTile(
+        leading: Icon(Icons.error_outline, color: colors.error),
+        title: const Text('Panel log errors · last 20'),
+        subtitle: Text('${countLabel(entries.length, 'entry', 'entries')} found'),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        children: [
+          for (final entry in entries) _PanelErrorRow(entry: entry),
+        ],
+      ),
+    );
+  }
+}
+
+class _PanelErrorRow extends StatelessWidget {
+  final PanelLogEntry entry;
+
+  const _PanelErrorRow({required this.entry});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final color = entry.isError ? colors.error : colors.onSurfaceVariant;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Tooltip(
+        message: entry.raw,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (entry.timestamp.isNotEmpty)
+                  Text(entry.timestamp,
+                      style: monoTextStyle.copyWith(fontSize: 11)),
+                if (entry.level.isNotEmpty)
+                  Container(
+                    decoration: BoxDecoration(
+                      color: entry.isError
+                          ? colors.errorContainer
+                          : colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    child: Text(entry.level,
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: color)),
+                  ),
+                if (entry.source.isNotEmpty)
+                  Text('[${entry.source}]',
+                      style: monoTextStyle.copyWith(fontSize: 11)),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(entry.message,
+                style: TextStyle(
+                    fontSize: 12,
+                    color: color,
+                    fontWeight: entry.isError ? FontWeight.w600 : null)),
+          ],
+        ),
       ),
     );
   }

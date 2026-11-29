@@ -83,7 +83,8 @@ void main() {
     expect(status.undeployed, 2);
     expect(status.isClean, isFalse);
     expect(describeRepoStatus(status),
-        'master · 2 uncommitted · 1 unpushed · 2 not deployed (elkuku.dev)');
+        'master · 2 uncommitted files · 1 unpushed commit · '
+        '2 commits not deployed (elkuku.dev)');
   });
 
   test('a branch without upstream or deploy remote', () async {

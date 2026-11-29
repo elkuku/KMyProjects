@@ -18,6 +18,15 @@ class ServerHealth {
   final MailHealth mail;
   final List<SiteHealth> sites;
 
+  /// `kmyserver` (default for older reports) or `plesk`.
+  final String source;
+
+  /// The first lines of `plesk version`, when this is a Plesk report.
+  final String pleskVersion;
+
+  /// Informational Plesk panel log errors; they are not counted as problems.
+  final List<String> panelErrors;
+
   const ServerHealth({
     required this.schema,
     required this.generatedAt,
@@ -33,6 +42,9 @@ class ServerHealth {
     required this.backup,
     required this.mail,
     required this.sites,
+    this.source = 'kmyserver',
+    this.pleskVersion = '',
+    this.panelErrors = const [],
   });
 
   factory ServerHealth.fromJson(Map<String, dynamic> json) {
@@ -65,6 +77,11 @@ class ServerHealth {
         for (final value in _list(json['sites']))
           SiteHealth.fromJson(_map(value)),
       ],
+      source: _string(json['source']).isEmpty
+          ? 'kmyserver'
+          : _string(json['source']),
+      pleskVersion: _string(json['pleskVersion']),
+      panelErrors: _strings(json['panelErrors']),
     );
   }
 
@@ -76,15 +93,17 @@ class ServerHealth {
           if (!service.ok) '${service.name} is ${service.state}',
         for (final entry in disk)
           if (entry.percent >= 85) '${entry.mount} is ${entry.percent}% full',
-        if (!backup.ok)
+        if (backup.supported && !backup.ok)
           backup.lastOk.isEmpty
               ? 'No backup yet'
               : 'Backup stale since ${backup.lastOk}',
-        if (!mail.configured) 'No outgoing mail configured',
-        if (mail.configured && !mail.ok) 'Last mail failed',
+        if (mail.supported && !mail.configured) 'No outgoing mail configured',
+        if (mail.supported && mail.configured && !mail.ok) 'Last mail failed',
         for (final site in sites)
           for (final reason in site.problems) '${site.domain}: $reason',
       ];
+
+  bool get isPlesk => source == 'plesk';
 }
 
 class SystemHealth {
@@ -163,12 +182,19 @@ class MemoryHealth {
 class UpdatesHealth {
   final int pending;
   final String lastUnattended;
+  final bool supported;
 
-  const UpdatesHealth({required this.pending, required this.lastUnattended});
+  const UpdatesHealth({
+    required this.pending,
+    required this.lastUnattended,
+    this.supported = true,
+  });
 
   factory UpdatesHealth.fromJson(Map<String, dynamic> json) => UpdatesHealth(
         pending: _int(json['pending']),
         lastUnattended: _string(json['lastUnattended']),
+        supported:
+            json.containsKey('supported') ? _bool(json['supported']) : true,
       );
 }
 
@@ -177,12 +203,14 @@ class SecurityHealth {
   final int bannedTotal;
   final List<int> listening;
   final List<int> firewall;
+  final bool supported;
 
   const SecurityHealth({
     required this.bannedNow,
     required this.bannedTotal,
     required this.listening,
     required this.firewall,
+    this.supported = true,
   });
 
   factory SecurityHealth.fromJson(Map<String, dynamic> json) => SecurityHealth(
@@ -190,6 +218,8 @@ class SecurityHealth {
         bannedTotal: _int(json['bannedTotal']),
         listening: _ints(json['listening']),
         firewall: _ints(json['firewall']),
+        supported:
+            json.containsKey('supported') ? _bool(json['supported']) : true,
       );
 }
 
@@ -198,12 +228,14 @@ class BackupHealth {
   final String lastOk;
   final int ageHours;
   final int sets;
+  final bool supported;
 
   const BackupHealth({
     required this.ok,
     required this.lastOk,
     required this.ageHours,
     required this.sets,
+    this.supported = true,
   });
 
   factory BackupHealth.fromJson(Map<String, dynamic> json) => BackupHealth(
@@ -211,6 +243,8 @@ class BackupHealth {
         lastOk: _string(json['lastOk']),
         ageHours: _int(json['ageHours']),
         sets: _int(json['sets']),
+        supported:
+            json.containsKey('supported') ? _bool(json['supported']) : true,
       );
 }
 
@@ -218,14 +252,21 @@ class MailHealth {
   final bool configured;
   final bool ok;
   final String last;
+  final bool supported;
 
-  const MailHealth(
-      {required this.configured, required this.ok, required this.last});
+  const MailHealth({
+    required this.configured,
+    required this.ok,
+    required this.last,
+    this.supported = true,
+  });
 
   factory MailHealth.fromJson(Map<String, dynamic> json) => MailHealth(
         configured: _bool(json['configured']),
         ok: _bool(json['ok']),
         last: _string(json['last']),
+        supported:
+            json.containsKey('supported') ? _bool(json['supported']) : true,
       );
 }
 

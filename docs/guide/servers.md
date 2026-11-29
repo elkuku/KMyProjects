@@ -10,6 +10,10 @@ server. Manage them with the server switch in the app bar → **Servers…**:
 - **Git remote** — the remote the sites use for this server, e.g. `kmyserver`.
 - **SSH host** and **Port** — only for KMyServer servers, to create sites from a template
   (e.g. `new.example.com`, or `localhost` and `2222` for the local test VM).
+- **Health check** — choose **Plesk** and its separate **Plesk SSH target** (e.g.
+  `root@example.com`) to enable the read-only Plesk report. The two SSH targets are mutually
+  exclusive: Plesk never gets KMyServer's site creation, backup or rollback actions. The app runs
+  the installed `plesk-health` script from KMyServer over SSH; no password is stored in the app.
 - **Server base URL** — the one address every project on this server builds on, e.g.
   `https://vm.localhost:8443` for the test VM or `https://example.com` for Plesk. A project stores
   only a subdomain on each [environment](./settings#environments); the app derives
@@ -27,9 +31,14 @@ The switch in the app bar picks the server whose status is shown beside the proj
   remote.
 - **A server** — the versions of a project with an environment on that server are compared with the
   address derived from the server's base URL and the project's subdomain. This works for a
-  non-KMyServer such as Plesk too. A KMyServer also shows its health report beside the project list,
-  matches its sites to the projects, and keeps the active server's **Releases** and **Roll back**
-  buttons in the compact project rows.
+  non-KMyServer such as Plesk too. A KMyServer or a Plesk server with a health target also shows its
+  report beside the project list and matches its sites to the projects. Only KMyServer keeps the
+  active server's **Releases** and **Roll back** buttons in the compact project rows; the Plesk
+  report is read-only.
+
+Switching servers shows a small spinner beside the server menu while the site URLs, health report
+and cached version/security results are rebuilt. Each part that is still loading shows its own
+spinner (status pane, affected rows, summary card); the rest of the window stays visible and usable.
 
 A project's deploy remote comes from its [environments](./settings#environments): the target for
 the active server wins, otherwise the first target is used. A target with **`-`** as remote never
@@ -40,16 +49,17 @@ if needed.
 
 ## Server status and actions
 
-When a KMyServer server is selected, its health report always appears beside the project list; the
-Linux window has a minimum width so both panes fit. The report feeds the project cards, not a
+When a server with a health target is selected, its report always appears beside the project list;
+the Linux window has a minimum width so both panes fit. The report feeds the project cards, not a
 second site list in the status pane:
 
 - A project that is on a server gets **HTTP**, **deploy** and **CRITICAL** badges for each matching
-  environment (matched by server and address or site name). Its row has **Releases** and
-  **Roll back** buttons; the expanded details add the four logs and **Remove site**.
-- A server site without a local project appears at the end of the list as a temporary row, marked
-  *not in the projects* when expanded. Nothing is saved for it; it disappears when another server
-  is selected or the site is removed. Its buttons offer the same server actions.
+  environment (matched by server and address or site name). On a KMyServer its row has **Releases**
+  and **Roll back** buttons; the expanded details add the four logs and **Remove site**. A Plesk
+  match only shows the badges and the derived address.
+- A KMyServer site without a local project appears at the end of the list as a temporary row,
+  marked *not in the projects* when expanded. Nothing is saved for it; it disappears when another
+  server is selected or the site is removed. Its buttons offer the same server actions.
 - When a KMyServer is selected, a project that is **not on that server yet** gets a
   **Deploy to `<server>`…** button in its expanded details. It is not shown for other servers or
   for a project that already has an environment there. It asks which site name, subdomain and git
@@ -71,13 +81,37 @@ The status pane itself keeps only host-level information and actions. It never r
 command — every button sends a fixed argument list over SSH, shows the command, streams the output
 and shows the exit code. A non-zero exit is always visible.
 
-- **Server:** refresh the report, run a backup, send a test mail, or open the add-site wizard already
-  switched to **New on KMyServer** with this server selected.
-- **Each site:** the actions above, from the site's card in the project list.
+- **Server:** refresh the report. On a KMyServer you can also run a backup, send a test mail, or open
+  the add-site wizard already switched to **New on KMyServer** with this server selected. The Plesk
+  pane has no buttons: it shows the Plesk version, per-domain checks and recent panel log errors.
+- **Each site:** the actions above, from the site's card in the project list. Plesk has none.
 
 **Remove site** first shows a dry run that changes nothing. To go on you must type the site name;
 dropping the database also needs a second confirmation. The final backup is made by the server
 before anything is removed.
+
+## Version and security check
+
+The deeper check runs once on startup and again whenever the server or the **Refresh** button is
+used. There is no separate version check screen: its result is part of the list. A summary card above
+the projects shows the active server's OS, Plesk, PHP CLI/FPM and apt update candidates; a candidate
+whose apt origin contains `security` is marked **URGENT**. With a health target selected, the app
+runs the installed `~/.local/bin/version-check --json` from
+[KMyServer](https://github.com/elkuku/KMyServer) over SSH. That script sends a fixed read-only Bash
+script to the host and changes nothing.
+
+For every saved project the app then runs `composer outdated --locked --format=json` and
+`composer audit --locked --format=json --ignore-unreachable` in its Composer folder. Composer exits 1
+when advisories exist; that is treated as a result, not a failed check. Compact badges in the row
+show urgent advisories, outdated packages, a newer Symfony version and failed checks. Expanding the
+row shows every detail: repository, PHP constraint, Symfony/latest, aligned package/version columns
+and one advisory per line with CVE ID, title and affected versions. Projects without `composer.lock`,
+and failed checks, stay visible with their reason.
+
+Counts are written out properly — `1 advisory`, `2 advisories`, `1 problem`, `2 problems` — and
+panel log errors are collapsed to a count until you expand them. Only read commands are used:
+nothing is installed, updated, pushed or committed, and the checks never add actions to the Plesk
+pane. SSH still uses your key/agent — no password, database or SMTP secret is stored in the app.
 
 ## New site from a template
 

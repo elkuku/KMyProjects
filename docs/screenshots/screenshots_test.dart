@@ -13,15 +13,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kuku_project_checker/main.dart';
 import 'package:kuku_project_checker/support/app_services.dart';
+import 'package:kuku_project_checker/support/local_versions.dart';
 import 'package:kuku_project_checker/support/open_in.dart';
 import 'package:kuku_project_checker/support/preferences.dart';
 import 'package:kuku_project_checker/support/repo_changes.dart';
 import 'package:kuku_project_checker/support/repo_status.dart';
 import 'package:kuku_project_checker/support/server.dart';
+import 'package:kuku_project_checker/support/server_api.dart';
 import 'package:kuku_project_checker/support/server_health.dart';
 import 'package:kuku_project_checker/support/settings.dart';
 import 'package:kuku_project_checker/support/site.dart';
 import 'package:kuku_project_checker/support/site_info.dart';
+import 'package:kuku_project_checker/support/version_check.dart';
 
 /// A sample project with one environment on the test VM. The project stores only
 /// a subdomain; the server's base URL makes the full address.
@@ -114,6 +117,16 @@ const sampleServers = [
   ),
 ];
 
+const samplePleskServers = [
+  Server(
+    name: 'Plesk',
+    remote: 'elkuku.dev',
+    baseUrl: 'https://example.com',
+    healthKind: ServerHealthKind.plesk,
+    healthSshHost: 'root@server.example.com',
+  ),
+];
+
 final sampleHealth = ServerHealth.fromJson({
   'schema': 1,
   'generatedAt': '2026-11-26T09:00:00Z',
@@ -190,6 +203,147 @@ final sampleHealth = ServerHealth.fromJson({
   ],
 });
 
+final samplePleskHealth = ServerHealth.fromJson({
+  'schema': 1,
+  'generatedAt': '2026-11-29T14:00:00Z',
+  'host': 'server.example.com',
+  'problems': 2,
+  'source': 'plesk',
+  'pleskVersion': 'Product version: Plesk Obsidian 18.0.82.5\n'
+      '     OS version: Debian 13.8 x86_64',
+  'panelErrors': [
+    '[2026-11-29 04:25:08.761] ERR [panel] Failed login attempt with login \'admin\'',
+  ],
+  'system': {
+    'os': 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"',
+    'kernel': '6.12.118+deb13-amd64',
+    'uptime': ' 14:00:00 up 4 days,  2 users,  load average: 1.12, 1.10, 1.08',
+    'rebootRequired': false,
+    'rebootPackages': [],
+  },
+  'services': [],
+  'failedUnits': [],
+  'disk': [
+    {
+      'mount': '/',
+      'size': '77G',
+      'used': '45G',
+      'available': '29G',
+      'percent': 62,
+    },
+  ],
+  'memory': {'total': '1.9Gi', 'used': '776Mi'},
+  'updates': {'pending': 1, 'lastUnattended': '', 'supported': true},
+  'security': {
+    'supported': false,
+    'bannedNow': 0,
+    'bannedTotal': 0,
+    'listening': [],
+    'firewall': [],
+  },
+  'backup': {
+    'supported': false,
+    'ok': true,
+    'lastOk': '',
+    'ageHours': 0,
+    'sets': 0,
+  },
+  'mail': {
+    'supported': false,
+    'configured': false,
+    'ok': false,
+    'last': '',
+  },
+  'sites': [
+    {
+      'name': 'shop',
+      'domain': 'shop.example.com',
+      'http': 200,
+      'certificate': {'days': 86, 'issuer': "Let's Encrypt"},
+      'release': '',
+      'revision': '',
+      'deploy': {'state': 'ok', 'when': '2026-11-28T18:28:12+00:00'},
+      'critical24h': 2,
+      'lastCritical': 'Uncaught PHP Exception Error: database offline',
+      'problems': ['2 CRITICAL errors in 24 h'],
+    },
+    {
+      'name': 'blog',
+      'domain': 'blog.example.com',
+      'http': 302,
+      'certificate': {'days': 12, 'issuer': "Let's Encrypt"},
+      'release': '',
+      'revision': '',
+      'deploy': {'state': 'unknown', 'when': ''},
+      'critical24h': 0,
+      'lastCritical': null,
+      'problems': ['certificate expires in 12 days'],
+    },
+  ],
+});
+
+/// The on-demand check reads the active server and the local Composer projects; all values are
+/// sample data, so the screenshot never runs Composer or SSH.
+final sampleVersionReport = VersionReport(
+  generatedAt: DateTime.utc(2026, 11, 29, 16, 0),
+  server: const ServerVersion(
+    host: 'server.example.com',
+    os: 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"',
+    plesk: 'Product version: Plesk Obsidian 18.0.82.5',
+    phpCli: 'PHP 8.5.13 (cli)',
+    phpFpm: 'php85-fpm',
+    updates: [
+      PackageUpdate(
+        name: 'php85-cli',
+        version: '8.5.14-1',
+        origin: 'o=Debian,a=stable-security',
+        security: true,
+      ),
+    ],
+  ),
+  projects: [
+    ProjectVersion(
+      name: 'Shop',
+      repoPath: '~/repos/shop',
+      phpConstraint: '>=8.4',
+      symfony: '8.1.11',
+      outdated: const [
+        OutdatedPackage(
+          name: 'symfony/http-kernel',
+          version: '8.1.11',
+          latest: '8.2.0',
+          direct: true,
+        ),
+        OutdatedPackage(
+          name: 'twig/twig',
+          version: '3.30.0',
+          latest: '3.31.1',
+        ),
+      ],
+      advisories: const [
+        SecurityAdvisory(
+          package: 'twig/twig',
+          id: 'CVE-2026-133764',
+          title: 'Sandbox policy bypass',
+          affectedVersions: '>=3.0.0,<3.31.1',
+        ),
+      ],
+    ),
+    const ProjectVersion(
+      name: 'Blog',
+      repoPath: '~/repos/blog',
+      symfony: '7.4.23',
+      outdated: [],
+    ),
+    const ProjectVersion(
+      name: 'Docs',
+      repoPath: '~/repos/docs',
+      status: ProjectVersionStatus.noComposer,
+      error: 'No composer.lock in this repository',
+    ),
+  ],
+);
+
 class SampleSettings extends Settings {
   @override
   Future<List<Site>> readSettings() async => sites;
@@ -201,8 +355,11 @@ class SampleSettings extends Settings {
 
 class SamplePreferences extends Preferences {
   final ThemeMode mode;
+  final List<Server> servers;
+  final String active;
 
-  SamplePreferences(this.mode);
+  SamplePreferences(this.mode,
+      {this.servers = sampleServers, this.active = 'Test VM'});
 
   @override
   Future<ThemeMode> readThemeMode() async => mode;
@@ -211,8 +368,7 @@ class SamplePreferences extends Preferences {
   Future<void> writeThemeMode(ThemeMode mode) async {}
 
   @override
-  Future<(List<Server>, String)> readServers() async =>
-      (sampleServers, 'Test VM');
+  Future<(List<Server>, String)> readServers() async => (servers, active);
 }
 
 class SampleChanges extends RepoChanges {
@@ -257,12 +413,17 @@ index 3f2a9c1..8d41b0e 100644
 ''';
 }
 
-AppServices sampleServices() => AppServices(
+AppServices sampleServices({FetchServerHealth? fetchServerHealth}) =>
+    AppServices(
       settings: SampleSettings(),
-      fetchServerHealth: (_) async => sampleHealth,
+      fetchServerHealth: fetchServerHealth ?? ((_) async => sampleHealth),
+      checkVersions: (_, __) async => sampleVersionReport,
       fetchInfo: (url) async =>
           versions[url] ?? (throw const SocketException('Connection refused')),
       checkRepo: (path, _) async => statuses[path]!,
+      // The screenshots never read the real repositories or run the local PHP binary.
+      readLocal: (_) async => const LocalVersions(
+          symfony: '8.1.11', php: '8.5.12', dbPlatform: 'mariadb', dbVersion: '12.3'),
       // Like a typical project: the code on GitHub, the deploys to a Plesk repository.
       upstreamTime: (_) async =>
           DateTime.now().subtract(const Duration(minutes: 15)),
@@ -306,8 +467,32 @@ Future<void> loadFont(String family, List<String> files) async {
   await loader.load();
 }
 
+/// Flutter can rasterize a handful of anti-aliased pixels differently between runs of these
+/// large screenshots. Ignore changes below 0.05% while still catching real UI changes.
+class _TolerantGoldens extends LocalFileComparator {
+  _TolerantGoldens(super.testFile);
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+        imageBytes, await getGoldenBytes(golden));
+    if (result.passed || result.diffPercent <= 0.05) {
+      result.dispose();
+      return true;
+    }
+    final percent = result.diffPercent;
+    result.dispose();
+    throw TestFailure('Golden "$golden" differs by $percent%');
+  }
+}
+
 void main() {
   setUpAll(() async {
+    final comparator = goldenFileComparator;
+    if (comparator is LocalFileComparator) {
+      goldenFileComparator =
+          _TolerantGoldens(comparator.basedir.resolve('screenshots_test.dart'));
+    }
     final fonts =
         '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
     await loadFont('Roboto', [
@@ -330,14 +515,21 @@ void main() {
   });
 
   Future<void> showApp(WidgetTester tester, ThemeMode mode,
-      {double height = 1600}) async {
+      {double height = 1600,
+      List<Server> servers = sampleServers,
+      String active = 'Test VM',
+      FetchServerHealth? fetch}) async {
     // The app's default window: 1200 wide, above its 1100 px minimum.
     tester.view.physicalSize = Size(2400, height);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(MyApp(
-        preferences: SamplePreferences(mode), services: sampleServices()));
+      preferences: SamplePreferences(mode, servers: servers, active: active),
+      services: sampleServices(fetchServerHealth: fetch),
+      // The startup check has already filled the rows with these results.
+      initialVersionReport: sampleVersionReport,
+    ));
     await tester.pumpAndSettle();
   }
 
@@ -428,6 +620,34 @@ void main() {
         await tester.pumpAndSettle();
         // The selected server's status is now a panel on the main screen.
         await snap('08_server_status');
+      });
+
+      screenshotTest('Plesk status', (tester) async {
+        await showApp(
+          tester,
+          mode,
+          height: 2800,
+          servers: samplePleskServers,
+          active: 'Plesk',
+          fetch: (_) async => samplePleskHealth,
+        );
+        await tester.tap(find.text('Panel log errors · last 20'));
+        await tester.pumpAndSettle();
+        await snap('12_plesk_status');
+      });
+
+      screenshotTest('version details in the list', (tester) async {
+        await showApp(
+          tester,
+          mode,
+          height: 3200,
+          servers: samplePleskServers,
+          active: 'Plesk',
+          fetch: (_) async => samplePleskHealth,
+        );
+        await tester.tap(find.byTooltip('Show details').first);
+        await tester.pumpAndSettle();
+        await snap('13_version_check');
       });
     });
   }

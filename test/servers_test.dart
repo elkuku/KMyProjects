@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,8 +17,15 @@ import 'package:kuku_project_checker/support/site_info.dart';
 
 import 'helpers.dart';
 
-const _plesk = Server(
-    name: 'Plesk', remote: 'elkuku.dev', baseUrl: 'https://example.com');
+const _plesk =
+    Server(name: 'Plesk', remote: 'elkuku.dev', baseUrl: 'https://example.com');
+const _healthPlesk = Server(
+  name: 'Plesk',
+  remote: 'elkuku.dev',
+  baseUrl: 'https://example.com',
+  healthKind: ServerHealthKind.plesk,
+  healthSshHost: 'root@server.example.com',
+);
 const _vm = Server(
     name: 'Test VM',
     remote: 'vm',
@@ -143,6 +151,37 @@ void main() {
       expect(_vm.isKMyServer, isTrue);
     });
 
+    test('keeps the Plesk health target separate from KMyServer actions', () {
+      expect(_healthPlesk.toJson(), {
+        'name': 'Plesk',
+        'remote': 'elkuku.dev',
+        'baseUrl': 'https://example.com',
+        'healthKind': 'plesk',
+        'healthSshHost': 'root@server.example.com',
+      });
+      expect(Server.fromJson(_healthPlesk.toJson()), _healthPlesk);
+      expect(_healthPlesk.isPlesk, isTrue);
+      expect(_healthPlesk.hasHealthCheck, isTrue);
+      expect(_healthPlesk.healthTarget, 'root@server.example.com');
+      expect(_healthPlesk.isKMyServer, isFalse);
+
+      // An old setting with both fields set still leaves Plesk read-only.
+      const both = Server(
+        name: 'Plesk',
+        remote: 'elkuku.dev',
+        sshHost: 'old.example.com',
+        healthKind: ServerHealthKind.plesk,
+        healthSshHost: 'root@server.example.com',
+      );
+      expect(both.isKMyServer, isFalse);
+      expect(both.healthTarget, 'root@server.example.com');
+
+      expect(Server.healthHostError('root@server.example.com'), isNull);
+      expect(Server.healthHostError(''), isNotNull);
+      expect(Server.healthHostError('root@host:2222'), isNotNull);
+      expect(Server.healthHostError('root:secret@host'), isNotNull);
+    });
+
     test('builds the ssh arguments and the site repository URL', () {
       expect(_vm.sshArgs('root', ['uptime']),
           ['-p', '2222', 'root@localhost', 'uptime']);
@@ -202,10 +241,15 @@ void main() {
       expect(await preferences.readThemeMode(), ThemeMode.dark);
 
       // Only the canonical base URL is written; legacy URL fields are gone.
-      final saved = jsonDecode(await File('${dir.path}/preferences.json')
-          .readAsString()) as Map<String, dynamic>;
+      final saved =
+          jsonDecode(await File('${dir.path}/preferences.json').readAsString())
+              as Map<String, dynamic>;
       expect(saved['servers'], [
-        {'name': 'Plesk', 'remote': 'elkuku.dev', 'baseUrl': 'https://example.com'},
+        {
+          'name': 'Plesk',
+          'remote': 'elkuku.dev',
+          'baseUrl': 'https://example.com'
+        },
         {
           'name': 'Test VM',
           'remote': 'vm',
@@ -271,6 +315,83 @@ void main() {
       await tester.pumpAndSettle();
       expect(checked.last, SiteTarget.autoDeploy);
       expect(preferences.active, '');
+    });
+
+    testWidgets('switching shows a scoped spinner until the new data arrives',
+        (tester) async {
+      final preferences = _Memory([_vm, _healthPlesk], 'Test VM');
+      var fetches = 0;
+      final gate = Completer<ServerHealth>();
+      await tester.pumpWidget(MyApp(
+        preferences: preferences,
+        services: AppServices(
+          settings: _Sites([
+            legacySite(
+                name: 'Shop',
+                url: 'https://shop.example.com',
+                repoPath: '/repo')
+          ]),
+          fetchInfo: (_) async =>
+              const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+          checkRepo: (_, __) async =>
+              const RepoStatus(branch: 'master', uncommitted: 0),
+          readLocal: (_) async => throw Exception('none'),
+          openInTargets: const [],
+          // The two startup reports are instant; the ones after switching wait.
+          fetchServerHealth: (_) async {
+            fetches++;
+            return fetches > 2 ? gate.future : _healthy();
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plesk  (remote elkuku.dev)'));
+      await tester.pump();
+
+      // Only the server menu spins; the old list stays visible and usable.
+      expect(find.byTooltip('Switching server…'), findsOneWidget);
+      expect(find.textContaining('Loading Plesk data'), findsNothing);
+
+      gate.complete(_healthy());
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Switching server…'), findsNothing);
+      expect(preferences.active, 'Plesk');
+    });
+
+    testWidgets('a Plesk server gets a separate read-only health target',
+        (tester) async {
+      final preferences = _Memory([]);
+      await showApp(tester, preferences);
+
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Servers…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add server'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name'), 'Plesk');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Git remote'), 'elkuku.dev');
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Server base URL'),
+          'https://example.com');
+      await tester.tap(find.byType(DropdownButtonFormField<ServerHealthKind>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plesk').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Plesk SSH target'),
+          'root@server.example.com');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(preferences.servers, [_healthPlesk]);
     });
 
     testWidgets('leaves sites alone that never deploy', (tester) async {

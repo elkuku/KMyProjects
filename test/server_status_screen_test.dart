@@ -10,6 +10,7 @@ import 'package:kuku_project_checker/support/local_versions.dart';
 import 'package:kuku_project_checker/support/preferences.dart';
 import 'package:kuku_project_checker/support/repo_status.dart';
 import 'package:kuku_project_checker/support/server.dart';
+import 'package:kuku_project_checker/support/server_actions.dart';
 import 'package:kuku_project_checker/support/server_api.dart';
 import 'package:kuku_project_checker/support/server_health.dart';
 import 'package:kuku_project_checker/support/settings.dart';
@@ -24,6 +25,13 @@ const vm = Server(
     sshHost: 'localhost',
     sshPort: 2222,
     baseUrl: 'https://example.com');
+const plesk = Server(
+  name: 'Plesk',
+  remote: 'elkuku.dev',
+  healthKind: ServerHealthKind.plesk,
+  healthSshHost: 'root@server.example.com',
+  baseUrl: 'https://example.com',
+);
 
 Map<String, dynamic> _json({bool healthy = false}) => {
       'schema': 1,
@@ -92,10 +100,25 @@ Map<String, dynamic> _json({bool healthy = false}) => {
       ],
     };
 
+Map<String, dynamic> _pleskJson() {
+  final json = _json(healthy: true);
+  json.addAll({
+    'source': 'plesk',
+    'pleskVersion': 'Product version: Plesk Obsidian 18.0.82.5',
+    'panelErrors': ['ERR [panel] Failed login attempt'],
+  });
+  json['security']['supported'] = false;
+  json['backup']['supported'] = false;
+  json['mail']['supported'] = false;
+  return json;
+}
+
 Future<void> showScreen(WidgetTester tester,
     {required FetchServerHealth fetch,
     RunFunction? run,
-    NewSiteFromServer? onNewSite}) async {
+    NewSiteFromServer? onNewSite,
+    Server server = vm,
+    List<ServerAction>? actions}) async {
   // The report is a lazy ListView; a tall test window keeps every section mounted.
   tester.view.physicalSize = const Size(1200, 2600);
   tester.view.devicePixelRatio = 1;
@@ -103,9 +126,10 @@ Future<void> showScreen(WidgetTester tester,
 
   await tester.pumpWidget(MaterialApp(
     home: ServerStatusScreen(
-      server: vm,
+      server: server,
       fetch: fetch,
       run: run ?? (_, __, ___, {workingDirectory}) async => 0,
+      actions: actions ?? ServerAction.serverActions,
       onNewSite: onNewSite,
     ),
   ));
@@ -121,6 +145,11 @@ class _Preferences extends Preferences {
 
   @override
   Future<(List<Server>, String)> readServers() async => ([vm], 'Test VM');
+}
+
+class _PleskPreferences extends _Preferences {
+  @override
+  Future<(List<Server>, String)> readServers() async => ([plesk], 'Plesk');
 }
 
 class _NoSites extends Settings {
@@ -247,6 +276,30 @@ void main() {
       expect(calls, 2);
       expect(find.text('Everything looks OK'), findsOneWidget);
     });
+
+    testWidgets('a Plesk report is read-only and shows panel errors',
+        (tester) async {
+      await showScreen(
+        tester,
+        server: plesk,
+        actions: const [],
+        fetch: (_) async => ServerHealth.fromJson(_pleskJson()),
+      );
+
+      expect(find.text('Server: Plesk'), findsOneWidget);
+      expect(find.text('Product version: Plesk Obsidian 18.0.82.5'),
+          findsOneWidget);
+      expect(find.text('1 entry found'), findsOneWidget);
+      expect(find.text('ERR [panel] Failed login attempt'), findsNothing);
+
+      await tester.tap(find.text('Panel log errors · last 20'));
+      await tester.pumpAndSettle();
+      expect(find.text('ERR [panel] Failed login attempt'), findsOneWidget);
+      expect(find.text('Run backup'), findsNothing);
+      expect(find.text('New site…'), findsNothing);
+      expect(find.text('Mail'), findsNothing);
+      expect(find.text('Mail is not set up'), findsNothing);
+    });
   });
 
   testWidgets('the selected server shows its status on the main screen',
@@ -277,6 +330,34 @@ void main() {
     await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
     await tester.pumpAndSettle();
     expect(find.text('Server status…'), findsNothing);
+  });
+
+  testWidgets('a selected Plesk server shows a read-only report',
+      (tester) async {
+    final fetched = <Server>[];
+    await tester.pumpWidget(MyApp(
+      preferences: _PleskPreferences(),
+      services: AppServices(
+        settings: _OneSite(),
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => throw Exception('none'),
+        openInTargets: const [],
+        fetchServerHealth: (server) async {
+          fetched.add(server);
+          return ServerHealth.fromJson(_pleskJson());
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(fetched, [plesk]);
+    expect(find.text('Server: Plesk'), findsOneWidget);
+    expect(find.text('Everything looks OK'), findsOneWidget);
+    expect(find.text('Run backup'), findsNothing);
+    expect(find.text('New site…'), findsNothing);
   });
 
   testWidgets('a wide window shows the status beside the site list',

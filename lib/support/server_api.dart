@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'deployer.dart';
 import 'server.dart';
@@ -10,10 +11,26 @@ typedef FetchServerHealth = Future<ServerHealth> Function(Server server);
 class ServerApi {
   final RunFunction run;
 
-  ServerApi({RunFunction? run}) : run = run ?? runCommand;
+  /// The workstation-side script from KMyServer's `bin/plesk-health`. Install it in
+  /// `~/.local/bin`; no script or secret is stored in the app.
+  final String pleskHealth;
+
+  ServerApi({RunFunction? run, String? pleskHealth})
+      : run = run ?? runCommand,
+        pleskHealth = pleskHealth ?? _defaultPleskHealth;
+
+  static String get _defaultPleskHealth {
+    final home = Platform.environment['HOME'];
+    return home == null ? 'plesk-health' : '$home/.local/bin/plesk-health';
+  }
+
+  /// Runs the read-only report for [server]: `server-health --json` on a KMyServer,
+  /// `plesk-health --json <target>` on an explicitly marked Plesk server.
+  Future<ServerHealth> health(Server server) =>
+      server.isPlesk ? pleskHealthReport(server) : kmyHealthReport(server);
 
   /// Runs the installed `server-health --json` as root on [server].
-  Future<ServerHealth> health(Server server) async {
+  Future<ServerHealth> kmyHealthReport(Server server) async {
     if (!server.isKMyServer) {
       throw ArgumentError.value(server.name, 'server', 'No SSH host is set');
     }
@@ -30,6 +47,27 @@ class ServerApi {
     if (exitCode != 0) {
       throw Exception(
           'server-health failed (exit $exitCode)\n${output.join('\n')}');
+    }
+
+    return ServerHealth.fromJson(_json(output));
+  }
+
+  /// Runs the fixed, read-only Plesk script with the server's SSH target as its only argument.
+  Future<ServerHealth> pleskHealthReport(Server server) async {
+    if (!server.isPlesk || server.healthSshHost.isEmpty) {
+      throw ArgumentError.value(
+          server.name, 'server', 'No Plesk SSH target is set');
+    }
+
+    final output = <String>[];
+    final exitCode = await run(
+      pleskHealth,
+      ['--json', server.healthSshHost],
+      output.add,
+    );
+    if (exitCode != 0) {
+      throw Exception(
+          'plesk-health failed (exit $exitCode)\n${output.join('\n')}');
     }
 
     return ServerHealth.fromJson(_json(output));

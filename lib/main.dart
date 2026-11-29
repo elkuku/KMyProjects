@@ -12,6 +12,7 @@ import 'support/server.dart';
 import 'support/server_actions.dart';
 import 'support/site.dart';
 import 'support/site_info.dart';
+import 'support/version_check.dart';
 import 'screens/changes_screen.dart';
 import 'screens/server_status_screen.dart';
 import 'support/server_health.dart' show ServerHealth, SiteHealth;
@@ -26,6 +27,7 @@ import 'widgets/server_site_card.dart';
 import 'widgets/site_dialog.dart';
 import 'widgets/site_card.dart';
 import 'widgets/site_row_action.dart';
+import 'widgets/version_summary_card.dart';
 
 /// Held for the lifetime of the app; a second launch cannot claim it.
 SingleInstance? _instance;
@@ -80,13 +82,26 @@ Future<void> _runOpenAction(
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key, this.preferences, this.services});
+  const MyApp({
+    super.key,
+    this.preferences,
+    this.services,
+    this.initialVersionReport,
+    this.autoVersionCheck,
+  });
 
   /// Where the theme choice is saved; the default is the app's support folder.
   final Preferences? preferences;
 
   /// The settings, sites, repositories and apps; the default is the real ones.
   final AppServices? services;
+
+  /// A cached report, so tests and screenshots can show results without running commands.
+  final VersionReport? initialVersionReport;
+
+  /// Whether to run the read-only check on startup. The real app does; injected test
+  /// services do not unless they opt in.
+  final bool? autoVersionCheck;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -146,6 +161,8 @@ class _MyAppState extends State<MyApp> {
         onSwitchTheme: _switchTheme,
         services: services,
         preferences: preferences,
+        initialVersionReport: widget.initialVersionReport,
+        autoVersionCheck: widget.autoVersionCheck ?? widget.services == null,
       ),
     );
   }
@@ -159,6 +176,8 @@ class MyHomePage extends StatefulWidget {
     this.onSwitchTheme,
     required this.services,
     this.preferences,
+    this.initialVersionReport,
+    this.autoVersionCheck = false,
   });
 
   final String title;
@@ -168,6 +187,12 @@ class MyHomePage extends StatefulWidget {
 
   /// Where the servers are saved; null keeps them in memory only.
   final Preferences? preferences;
+
+  /// The startup version report, used until the check is run again.
+  final VersionReport? initialVersionReport;
+
+  /// Run the read-only check once after the saved server is known.
+  final bool autoVersionCheck;
 
   @override
   State<MyHomePage> createState() => _MyHomePageState();
@@ -187,10 +212,20 @@ class _MyHomePageState extends State<MyHomePage> {
   List<Server> servers = [];
   String activeServer = '';
 
-  /// Health reports of all configured KMyServers, keyed by [Server.name]. The status pane
-  /// shows the active one; every project card can show its own target on any of them.
+  /// Health reports of all configured servers with a check, keyed by [Server.name]. The status
+  /// pane shows the active one; every project card can show its own target on any of them.
   final Map<String, Future<ServerHealth>> _health = {};
   final Map<String, List<SiteHealth>> _siteHealth = {};
+
+  /// The last read-only version/security result; shown in the list's summary card and rows.
+  VersionReport? versionReport;
+
+  /// True while a version check runs; the affected summary and rows show their own spinners.
+  bool versionChecking = false;
+
+  /// True while a server switch is still rebuilding the rows; only the server menu shows a
+  /// small spinner, the old list stays visible and usable.
+  bool switchingServer = false;
 
   AppServices get services => widget.services;
 
@@ -209,15 +244,21 @@ class _MyHomePageState extends State<MyHomePage> {
   void initState() {
     super.initState();
 
-    loadInfos();
-    // With an active server the sites deploy elsewhere: read them again once it is known.
-    _loadServers().then((_) {
-      if (!mounted) return;
-      // Server base URLs are needed to derive environment addresses even when no
-      // server is selected for comparison.
-      loadInfos();
-      _reloadHealth();
-    });
+    versionReport = widget.initialVersionReport;
+    // Server base URLs and the active target are needed before the site list and the
+    // version check can be built. The initial loading spinner covers this first pass.
+    _start();
+  }
+
+  Future<void> _start() async {
+    // The sites do not depend on the saved server: show them even if reading the
+    // preferences takes longer. The server-dependent URLs are refreshed below.
+    loadInfos(waitForRows: false);
+    await _loadServers();
+    if (!mounted) return;
+    // Now that the active server is known, rebuild the rows with its environment URLs
+    // and fetch the health/version reports for that server.
+    await _reloadActiveData(showLoading: false);
   }
 
   Future<void> _loadServers() async {
@@ -237,13 +278,18 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _saveServers() async =>
       widget.preferences?.writeServers(servers, activeServer);
 
-  /// Reads the health report of every configured KMyServer. One future per server feeds
+  /// Reads the report of every server with a health target. One future per server feeds
   /// the status pane (when that server is active) and the matching project cards.
-  void _reloadHealth() {
+  /// Completes when all reports have settled, for the switch loading overlay.
+  Future<void> _reloadHealth() async {
     final futures = <String, Future<ServerHealth>>{
       for (final server in servers)
-        if (server.isKMyServer) server.name: services.fetchServerHealth(server),
+        if (server.hasHealthCheck)
+          server.name: services.fetchServerHealth(server),
     };
+    final settled = Future.wait(futures.values.map(
+      (future) => future.then((_) {}, onError: (_) {}),
+    ));
     setState(() {
       _health
         ..clear()
@@ -260,14 +306,84 @@ class _MyHomePageState extends State<MyHomePage> {
         setState(() => _siteHealth[entry.key] = []);
       });
     }
+    await settled;
+  }
+
+  /// Reloads everything depending on the active server and waits until the visible data
+  /// has settled. Each part shows its own spinner while it is pending; no full-window overlay.
+  Future<void> _reloadActiveData({bool showLoading = true}) async {
+    if (showLoading && mounted) setState(() => switchingServer = true);
+    try {
+      // Rebuild the rows at once; their own futures show spinners in the affected cards.
+      // Waiting for every local repository here would delay the server pane and the check.
+      await loadInfos(waitForRows: false);
+      if (versionReport != null) _applyVersionReport(versionReport!);
+      await Future.wait([
+        _reloadHealth(),
+        if (widget.autoVersionCheck) _runVersionCheck(),
+      ]);
+    } finally {
+      if (showLoading && mounted) setState(() => switchingServer = false);
+    }
+  }
+
+  /// Runs the read-only check and keeps its result for the list's summary and rows.
+  /// Only those parts show a spinner; the rest of the app stays interactive.
+  Future<void> _runVersionCheck() async {
+    if (mounted) {
+      setState(() {
+        versionChecking = true;
+        for (final info in siteInfos) {
+          info.versionChecking = true;
+        }
+      });
+    }
+    try {
+      final report = await services.checkVersions(sites, _active);
+      if (mounted) setState(() => _applyVersionReport(report));
+    } catch (error) {
+      if (mounted) _showMessage('Version check failed: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          versionChecking = false;
+          for (final info in siteInfos) {
+            info.versionChecking = false;
+          }
+        });
+      }
+    }
+  }
+
+  /// Fills the already built rows with their check result. Mutating the existing
+  /// [SiteInfo] keeps the cards (and their expanded state) in place.
+  void _applyVersionReport(VersionReport report) {
+    versionReport = report;
+    for (final info in siteInfos) {
+      info.versionCheck = _versionFor(info.site, report);
+    }
+  }
+
+  /// A report project belongs to a site when the local repository matches, or by its
+  /// display name for projects without one.
+  ProjectVersion? _versionFor(Site? site, VersionReport? report) {
+    if (site == null || report == null) return null;
+    final repo =
+        site.repoPath.isEmpty ? null : RepoStatus.expandHome(site.repoPath);
+    final name = site.displayName.isEmpty ? site.name : site.displayName;
+    for (final project in report.projects) {
+      if (repo != null && project.repoPath == repo) return project;
+      if (project.name == name) return project;
+    }
+    return null;
   }
 
   /// All sites deploy to [name]'s remote ('' = each site's own deploy remote).
   Future<void> _switchServer(String name) async {
+    if (name == activeServer) return;
     setState(() => activeServer = name);
-    _reloadHealth();
     await _saveServers();
-    loadInfos();
+    await _reloadActiveData();
   }
 
   Future<void> _manageServers() async {
@@ -277,13 +393,17 @@ class _MyHomePageState extends State<MyHomePage> {
       servers = edited;
       if (_active == null) activeServer = '';
     });
-    _reloadHealth();
     await _saveServers();
-    loadInfos();
+    await _reloadActiveData();
   }
 
   List<Server> get _kmyServers =>
       servers.where((server) => server.isKMyServer).toList();
+
+  /// Servers whose report can be matched to projects. Plesk reports count here, but never
+  /// expose the KMyServer write actions.
+  List<Server> get _healthServers =>
+      servers.where((server) => server.hasHealthCheck).toList();
 
   /// The environment of [info] on [server].
   SiteTarget? _targetForServer(SiteInfo info, Server server) =>
@@ -295,7 +415,9 @@ class _MyHomePageState extends State<MyHomePage> {
     final label = target.subdomain.isNotEmpty
         ? target.subdomain
         : target.domain.split('.').first;
-    if (label.isNotEmpty && health.domain.split('.').first == label) return true;
+    if (label.isNotEmpty && health.domain.split('.').first == label) {
+      return true;
+    }
     if (health.name == target.name) return true;
     if (label.isNotEmpty && health.name == label) return true;
     return false;
@@ -316,7 +438,7 @@ class _MyHomePageState extends State<MyHomePage> {
   /// The servers where this project was found, active server first.
   List<MapEntry<Server, SiteHealth>> _matchedServers(SiteInfo info) {
     final matched = <Server, SiteHealth>{
-      for (final server in _kmyServers)
+      for (final server in _healthServers)
         if (_healthFor(server, info) case final health?) server: health,
     };
     final ordered = <MapEntry<Server, SiteHealth>>[];
@@ -438,19 +560,28 @@ class _MyHomePageState extends State<MyHomePage> {
     _reloadHealth();
   }
 
-  /// Reads the sites and everything about them again.
-  void loadInfos() {
-    services.settings.readSettings().then((saved) {
-      if (!mounted) return;
-      setState(() {
-        sites = saved;
-        kmyserverSites.clear();
-        siteInfos = saved.map(_siteInfo).toList();
-        loaded = true;
-      });
-    }).catchError((error, stackTrace) {
+  /// Reads the sites and rebuilds their rows. By default it also waits for the futures
+  /// behind those rows; the startup and server paths skip that wait so each card can show
+  /// its own spinner and the server pane does not wait on local repositories.
+  Future<void> loadInfos({bool waitForRows = true}) async {
+    List<Site> saved;
+    try {
+      saved = await services.settings.readSettings();
+    } catch (_) {
       if (mounted) setState(() => loaded = true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      sites = saved;
+      kmyserverSites.clear();
+      siteInfos = saved.map(_siteInfo).toList();
+      loaded = true;
     });
+    if (!waitForRows) return;
+    await Future.wait(siteInfos.expand((info) => info.loading).map(
+      (future) => future.then((_) {}, onError: (_) {}),
+    ));
   }
 
   /// Starts reading a site's git status and local versions, plus the versions of
@@ -501,6 +632,7 @@ class _MyHomePageState extends State<MyHomePage> {
           : (services.upstreamTime(repoPath)..ignore()),
       targets: site.targets,
       site: site,
+      versionCheck: _versionFor(site, versionReport),
     );
     info.repoStatus?.then((status) {
       final server = status.deployUrl == null
@@ -615,10 +747,12 @@ class _MyHomePageState extends State<MyHomePage> {
   List<SiteRowAction> _siteActions(int index) {
     final info = siteInfos[index];
     final repoPath = info.repoPath;
-    final kmyServers = _kmyServers;
-    final matched = _matchedServers(info);
+    final healthServers = _healthServers;
+    // A Plesk report can match a project, but only KMyServers have site actions.
+    final matched =
+        _matchedServers(info).where((entry) => entry.key.isKMyServer).toList();
     String label(String base, Server server) =>
-        kmyServers.length > 1 ? '$base on ${server.name}…' : '$base…';
+        healthServers.length > 1 ? '$base on ${server.name}…' : '$base…';
 
     final actions = <SiteRowAction>[
       SiteRowAction(Icons.edit_outlined, 'Edit…', () => _editSite(index)),
@@ -719,7 +853,8 @@ class _MyHomePageState extends State<MyHomePage> {
       onSelected: (open) => _runOpenAction(context, open),
       itemBuilder: (context) => [
         if (Site.urlError(info.url) == null)
-          _menuItem(Icons.public, 'Open in browser', () => _launchUrl(info.url)),
+          _menuItem(
+              Icons.public, 'Open in browser', () => _launchUrl(info.url)),
         for (final target in info.targets.skip(1))
           if (Site.urlError(_targetUrl(target)) == null)
             _menuItem(
@@ -920,15 +1055,15 @@ class _MyHomePageState extends State<MyHomePage> {
         report: _health[server.name]!,
         onReload: _reloadHealth,
         run: services.run,
-        onNewSite: () =>
-            _addSite(source: AddSiteSource.template, server: server),
+        actions: server.isKMyServer ? ServerAction.serverActions : const [],
+        onNewSite: server.isKMyServer
+            ? () => _addSite(source: AddSiteSource.template, server: server)
+            : null,
       );
 
   Widget _siteList(BuildContext context) {
     final extra = _serverOnlySites;
-    if (siteInfos.isEmpty && extra.isEmpty) return _emptyState(context);
-
-    return ReorderableListView.builder(
+    final list = ReorderableListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 6),
       // The handle on the left moves a project; the rest of the card stays clickable.
       buildDefaultDragHandles: false,
@@ -979,14 +1114,29 @@ class _MyHomePageState extends State<MyHomePage> {
         );
       },
     );
+
+    // The version/security result is part of the list now: the server half is a card
+    // above the projects, and each project's half is in its expanded row.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        VersionSummaryCard(report: versionReport, checking: versionChecking),
+        if (siteInfos.isEmpty && extra.isEmpty)
+          Expanded(child: _emptyState(context))
+        else
+          Expanded(child: list),
+      ],
+    );
   }
 
-  /// The status of the selected KMyServer is always beside the sites. The Linux window
-  /// has a minimum width (linux/runner/my_application.cc) so both panes fit.
+  /// The status of the selected server (KMyServer or Plesk) is always beside the sites.
+  /// The Linux window has a minimum width (linux/runner/my_application.cc) so both panes fit.
   Widget _body(BuildContext context) {
     if (!loaded) return const Center(child: CircularProgressIndicator());
     final server = _active;
-    if (server == null || !server.isKMyServer || _health[server.name] == null) {
+    if (server == null ||
+        !server.hasHealthCheck ||
+        _health[server.name] == null) {
       return _siteList(context);
     }
 
@@ -1011,6 +1161,18 @@ class _MyHomePageState extends State<MyHomePage> {
         title: Text(widget.title),
         actions: [
           _serverMenu(),
+          if (switchingServer)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6),
+              child: Tooltip(
+                message: 'Switching server…',
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
           IconButton(
             onPressed: _addSite,
             tooltip: 'Add site',
@@ -1023,9 +1185,9 @@ class _MyHomePageState extends State<MyHomePage> {
               icon: Icon(themeModeButton(widget.themeMode).$1),
             ),
           IconButton(
-            onPressed: loadInfos,
-            tooltip: 'Refresh',
-            icon: Icon(Icons.refresh),
+            onPressed: () => _reloadActiveData(),
+            tooltip: 'Refresh sites, server status and checks',
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),

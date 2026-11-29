@@ -79,6 +79,19 @@ Map<String, dynamic> _report({bool healthy = false}) => {
       ],
     };
 
+Map<String, dynamic> _pleskReport() {
+  final json = _report(healthy: true);
+  json.addAll({
+    'source': 'plesk',
+    'pleskVersion': 'Product version: Plesk Obsidian 18.0.82.5',
+    'panelErrors': ['ERR [panel] Failed login attempt'],
+  });
+  json['security']['supported'] = false;
+  json['backup']['supported'] = false;
+  json['mail']['supported'] = false;
+  return json;
+}
+
 void main() {
   group('ServerHealth', () {
     test('reads the v1 report', () {
@@ -119,6 +132,18 @@ void main() {
       expect(health.sites.single.deploy.failed, isFalse);
     });
 
+    test('reads a Plesk report without inventing unsupported warnings', () {
+      final health = ServerHealth.fromJson(_pleskReport());
+
+      expect(health.isPlesk, isTrue);
+      expect(health.pleskVersion, contains('18.0.82.5'));
+      expect(health.panelErrors, ['ERR [panel] Failed login attempt']);
+      expect(health.security.supported, isFalse);
+      expect(health.backup.supported, isFalse);
+      expect(health.mail.supported, isFalse);
+      expect(health.warnings, isEmpty);
+    });
+
     test('refuses an unknown schema', () {
       final json = _report();
       json['schema'] = 2;
@@ -129,6 +154,12 @@ void main() {
   group('ServerApi', () {
     const vm = Server(
         name: 'Test VM', remote: 'vm', sshHost: 'localhost', sshPort: 2222);
+    const plesk = Server(
+      name: 'Plesk',
+      remote: 'elkuku.dev',
+      healthKind: ServerHealthKind.plesk,
+      healthSshHost: 'root@plesk.example.com',
+    );
 
     test('runs the installed script as root with the server\'s SSH port',
         () async {
@@ -171,6 +202,38 @@ void main() {
         },
       );
       expect(() => noJson.health(vm), throwsFormatException);
+    });
+
+    test('runs the workstation Plesk script with only the SSH target',
+        () async {
+      final calls = <String>[];
+      final api = ServerApi(
+        pleskHealth: '/opt/bin/plesk-health',
+        run: (executable, arguments, onOutput, {workingDirectory}) async {
+          calls.add('$executable ${arguments.join(' ')}');
+          onOutput(jsonEncode(_pleskReport()));
+          return 0;
+        },
+      );
+
+      final health = await api.health(plesk);
+
+      expect(calls, ['/opt/bin/plesk-health --json root@plesk.example.com']);
+      expect(health.isPlesk, isTrue);
+      expect(health.panelErrors, isNotEmpty);
+    });
+
+    test('rejects Plesk without a health SSH target', () async {
+      final api = ServerApi(
+        run: (_, __, ___, {workingDirectory}) async => 0,
+      );
+      expect(
+        () => api.health(const Server(
+            name: 'Plesk',
+            remote: 'elkuku.dev',
+            healthKind: ServerHealthKind.plesk)),
+        throwsArgumentError,
+      );
     });
 
     test('rejects a server without SSH', () async {

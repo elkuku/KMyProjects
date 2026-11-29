@@ -71,6 +71,7 @@ class _ServersDialogState extends State<_ServersDialog> {
                 subtitle: Text(
                   'remote ${server.remote}'
                   '${server.isKMyServer ? ' · KMyServer ${server.sshHost}${server.sshPort == null ? '' : ':${server.sshPort}'}' : ''}'
+                  '${server.isPlesk ? ' · Plesk health ${server.healthSshHost}' : ''}'
                   '${server.hasUrl ? ' · ${server.effectiveBaseUrl}' : ' · base URL missing'}',
                   style: monoTextStyle.copyWith(fontSize: 12),
                 ),
@@ -136,13 +137,17 @@ class _ServerFormState extends State<_ServerForm> {
   late final host = TextEditingController(text: widget.server?.sshHost);
   late final port =
       TextEditingController(text: widget.server?.sshPort?.toString() ?? '');
+  late ServerHealthKind healthKind =
+      widget.server?.healthKind ?? ServerHealthKind.none;
+  late final healthHost =
+      TextEditingController(text: widget.server?.healthSshHost);
   // Editing an old server converts its domain suffix and port into one base URL.
   late final baseUrl =
       TextEditingController(text: widget.server?.effectiveBaseUrl ?? '');
 
   @override
   void dispose() {
-    for (final c in [name, remote, host, port, baseUrl]) {
+    for (final c in [name, remote, host, port, baseUrl, healthHost]) {
       c.dispose();
     }
     super.dispose();
@@ -150,12 +155,16 @@ class _ServerFormState extends State<_ServerForm> {
 
   void _save() {
     if (!form.currentState!.validate()) return;
+    final plesk = healthKind == ServerHealthKind.plesk;
     Navigator.of(context).pop(Server(
       name: name.text.trim(),
       remote: remote.text.trim(),
-      sshHost: host.text.trim(),
-      sshPort: int.tryParse(port.text.trim()),
+      // The two SSH targets are mutually exclusive: Plesk never gets KMyServer actions.
+      sshHost: plesk ? '' : host.text.trim(),
+      sshPort: plesk ? null : int.tryParse(port.text.trim()),
       baseUrl: baseUrl.text.trim(),
+      healthKind: healthKind,
+      healthSshHost: plesk ? healthHost.text.trim() : '',
     ));
   }
 
@@ -226,6 +235,41 @@ class _ServerFormState extends State<_ServerForm> {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Health check (read-only):'),
+              ),
+              DropdownButtonFormField<ServerHealthKind>(
+                initialValue: healthKind,
+                decoration: const InputDecoration(
+                  labelText: 'Health type',
+                  helperText:
+                      'Plesk uses its own SSH target and has no write actions',
+                ),
+                items: const [
+                  DropdownMenuItem(
+                      value: ServerHealthKind.none, child: Text('None')),
+                  DropdownMenuItem(
+                      value: ServerHealthKind.plesk, child: Text('Plesk')),
+                ],
+                onChanged: (value) => setState(() {
+                  healthKind = value ?? ServerHealthKind.none;
+                  if (healthKind == ServerHealthKind.plesk) host.clear();
+                }),
+              ),
+              if (healthKind == ServerHealthKind.plesk) ...[
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: healthHost,
+                  decoration: const InputDecoration(
+                    labelText: 'Plesk SSH target',
+                    hintText: 'root@example.com',
+                    helperText: 'No password or port; read-only script only',
+                  ),
+                  validator: (text) => Server.healthHostError(text ?? ''),
+                ),
+              ],
             ],
           ),
         ),
