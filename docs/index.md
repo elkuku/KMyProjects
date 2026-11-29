@@ -28,13 +28,13 @@ features:
     details: Lists the uncommitted files of a project and shows the diff of each file, colored.
   - icon: 🚀
     title: Deploy with one click
-    details: Pushes the new commits to the deploy remote, e.g. Plesk, after showing what the push includes.
+    details: Pushes the new commits to the deploy remote, e.g. Plesk, after showing what the push includes; the deploy log streams into the dialog live, with a raw-output toggle.
   - icon: 🖥️
     title: Server status
     details: Shows a KMyServer or Plesk health report beside the project list when that server is selected. KMyServer reports drive server-side badges, temporary entries for server-only sites, one-click creation and the allowlisted actions; Plesk reports are read-only. Host actions (backup, test mail) stay in the KMyServer status pane, all with confirmations and streamed output.
   - icon: 🛡️
     title: Version and security check
-    details: Runs read-only checks on startup: the active server's OS, Plesk and PHP versions plus apt security candidates, and every local project's Composer versions, outdated packages and advisories. Results are badges and full details in the project list, with a server summary card above it; refresh checks again. Counts are properly singular or plural, and panel log errors collapse until opened. Nothing is installed or updated.
+    details: Runs read-only checks on startup: the active server's PHP versions plus apt security candidates, and every local project's Composer versions, direct outdated packages and advisories. Results are badges and full details in the project list, with a server summary card in the left pane beside the status report; Plesk version, OS and update count are not repeated there. Refresh checks again. Counts are properly singular or plural, and panel log errors collapse until opened. Nothing is installed or updated.
   - icon: 🧭
     title: Open in …
     details: Opens a project in the browser, the file manager, a terminal, PhpStorm, VS Code, Kate or gitk.

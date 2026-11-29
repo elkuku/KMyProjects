@@ -217,7 +217,8 @@ class _MyHomePageState extends State<MyHomePage> {
   final Map<String, Future<ServerHealth>> _health = {};
   final Map<String, List<SiteHealth>> _siteHealth = {};
 
-  /// The last read-only version/security result; shown in the list's summary card and rows.
+  /// The last read-only version/security result; shown in the left pane's summary
+  /// card and in the project rows.
   VersionReport? versionReport;
 
   /// True while a version check runs; the affected summary and rows show their own spinners.
@@ -327,7 +328,7 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
-  /// Runs the read-only check and keeps its result for the list's summary and rows.
+  /// Runs the read-only check and keeps its result for the left summary and the rows.
   /// Only those parts show a spinner; the rest of the app stays interactive.
   Future<void> _runVersionCheck() async {
     if (mounted) {
@@ -1059,7 +1060,14 @@ class _MyHomePageState extends State<MyHomePage> {
         onNewSite: server.isKMyServer
             ? () => _addSite(source: AddSiteSource.template, server: server)
             : null,
+        // The check belongs beside the server status, not above the project list.
+        // The status pane already shows Plesk version, OS and update counts, so the
+        // card only adds PHP versions and security candidates.
+        leading: _versionSummary(),
       );
+
+  Widget _versionSummary() =>
+      VersionSummaryCard(report: versionReport, checking: versionChecking);
 
   Widget _siteList(BuildContext context) {
     final extra = _serverOnlySites;
@@ -1115,37 +1123,30 @@ class _MyHomePageState extends State<MyHomePage> {
       },
     );
 
-    // The version/security result is part of the list now: the server half is a card
-    // above the projects, and each project's half is in its expanded row.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        VersionSummaryCard(report: versionReport, checking: versionChecking),
-        if (siteInfos.isEmpty && extra.isEmpty)
-          Expanded(child: _emptyState(context))
-        else
-          Expanded(child: list),
-      ],
-    );
+    // The server half of the check moved to the left pane; each project's half
+    // stays in its row, collapsed as badges and expanded as full details.
+    return siteInfos.isEmpty && extra.isEmpty ? _emptyState(context) : list;
   }
 
-  /// The status of the selected server (KMyServer or Plesk) is always beside the sites.
-  /// The Linux window has a minimum width (linux/runner/my_application.cc) so both panes fit.
+  /// The version/security summary and the selected server's status are always on
+  /// the left, beside the sites. The Linux window has a minimum width
+  /// (linux/runner/my_application.cc) so both panes fit.
   Widget _body(BuildContext context) {
     if (!loaded) return const Center(child: CircularProgressIndicator());
     final server = _active;
-    if (server == null ||
-        !server.hasHealthCheck ||
-        _health[server.name] == null) {
-      return _siteList(context);
-    }
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
           width: 400,
-          child: SingleChildScrollView(child: _statusPane(server)),
+          child: SingleChildScrollView(
+            child: server != null &&
+                    server.hasHealthCheck &&
+                    _health[server.name] != null
+                ? _statusPane(server)
+                : _versionSummary(),
+          ),
         ),
         const VerticalDivider(width: 1),
         Expanded(child: _siteList(context)),

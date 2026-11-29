@@ -4,8 +4,11 @@ import '../screens/changes_screen.dart' show monoTextStyle;
 import '../support/plural.dart';
 import '../support/version_check.dart';
 
-/// The server half of the read-only version/security check, shown above the
-/// project list. Project details live in the expanded rows of the list itself.
+/// The server half of the read-only version/security check, shown in the left
+/// pane beside the project list. The status panel there already reports the
+/// Plesk version, OS and update count, so this card only adds what is missing:
+/// PHP versions, security candidates and the overall count. Project details
+/// live in the expanded rows of the list itself.
 class VersionSummaryCard extends StatelessWidget {
   final VersionReport? report;
   final bool checking;
@@ -63,7 +66,7 @@ class VersionSummaryCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             if (report == null)
-              _checkingOrWaiting(context)
+              _checkingOrWaiting()
             else ...[
               _Summary(
                 urgent: report.hasUrgent,
@@ -85,13 +88,12 @@ class VersionSummaryCard extends StatelessWidget {
                 ),
               if (report.server case final server?) ...[
                 const SizedBox(height: 10),
-                if (server.pleskVersion.isNotEmpty)
-                  _Row(label: 'Plesk', value: server.pleskVersion),
+                // Plesk version, OS and update count are in the status pane above;
+                // repeating them here would show the same values twice on the left.
                 if (server.phpVersion.isNotEmpty)
                   _Row(label: 'PHP CLI', value: server.phpVersion),
                 if (server.phpFpm.isNotEmpty)
                   _Row(label: 'PHP FPM', value: server.phpFpm),
-                if (server.os.isNotEmpty) _Row(label: 'OS', value: server.os),
                 const SizedBox(height: 8),
                 _StatusLine(
                   ok: server.urgentUpdates == 0,
@@ -117,24 +119,12 @@ class VersionSummaryCard extends StatelessWidget {
     );
   }
 
-  Widget _checkingOrWaiting(BuildContext context) => Row(
-        children: [
-          if (checking)
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              checking
-                  ? 'Checking the server and saved projects…'
-                  : 'No check has run yet.',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+  // The header already has the spinner; don't repeat it in the body.
+  Widget _checkingOrWaiting() => Text(
+        checking
+            ? 'Checking the server and saved projects…'
+            : 'No check has run yet.',
+        overflow: TextOverflow.ellipsis,
       );
 }
 

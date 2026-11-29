@@ -29,7 +29,11 @@ The app asks first, and says what the push includes:
 - **Uncommitted files** are not included: only commits are pushed.
 - **Commits not pushed to the upstream** (e.g. GitHub) yet are deployed anyway; push them there too.
 
-**Deploy** runs `git push <deploy remote> <branch>` and shows git's output:
+**Deploy** runs `git push <deploy remote> <branch>` and shows git's output in a **Live deploy log**
+pane while it runs. KMyServer's post-receive hook writes `site-deploy`'s output into that push
+stream, so the server's build steps appear as they happen. The pane starts in summary mode; **Show
+full output** (available during and after the push) switches to the raw stream, including run
+markers and progress noise.
 
 ![Deploy done](../screenshots/07_deploy_done-dark.png){.theme-dark}
 ![Deploy done](../screenshots/07_deploy_done-light.png){.theme-light}

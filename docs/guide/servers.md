@@ -93,9 +93,11 @@ before anything is removed.
 ## Version and security check
 
 The deeper check runs once on startup and again whenever the server or the **Refresh** button is
-used. There is no separate version check screen: its result is part of the list. A summary card above
-the projects shows the active server's OS, Plesk, PHP CLI/FPM and apt update candidates; a candidate
-whose apt origin contains `security` is marked **URGENT**. With a health target selected, the app
+used. There is no separate version check screen: its server summary card sits in the left pane,
+directly under the server title, while each project's result stays in its row. The card adds PHP
+CLI/FPM versions and apt update candidates that the status panel does not show; a candidate whose
+apt origin contains `security` is marked **URGENT**. Plesk version, OS and update count are shown
+once, in the status panel below, so they are not duplicated. With a health target selected, the app
 runs the installed `~/.local/bin/version-check --json` from
 [KMyServer](https://github.com/elkuku/KMyServer) over SSH. That script sends a fixed read-only Bash
 script to the host and changes nothing.
@@ -103,10 +105,14 @@ script to the host and changes nothing.
 For every saved project the app then runs `composer outdated --locked --format=json` and
 `composer audit --locked --format=json --ignore-unreachable` in its Composer folder. Composer exits 1
 when advisories exist; that is treated as a result, not a failed check. Compact badges in the row
-show urgent advisories, outdated packages, a newer Symfony version and failed checks. Expanding the
-row shows every detail: repository, PHP constraint, Symfony/latest, aligned package/version columns
-and one advisory per line with CVE ID, title and affected versions. Projects without `composer.lock`,
-and failed checks, stay visible with their reason.
+show urgent advisories, outdated packages, a newer Symfony version and failed checks. The
+outdated-package badge and its collapsed list count only direct dependencies; transitive updates are
+ignored there, while Symfony's newer version is still shown even when it is only transitive. Those
+badges stay in the row header. Expanding the row opens with the live version badges and action
+buttons, then the repository, PHP constraint and Symfony latest version, without repeating the
+header badges. The security advisories and outdated packages are collapsed sections: open either one
+to see every CVE ID, title and affected version, or the aligned package/version columns. Projects
+without `composer.lock`, and failed checks, stay visible with their reason.
 
 Counts are written out properly — `1 advisory`, `2 advisories`, `1 problem`, `2 problems` — and
 panel log errors are collapsed to a count until you expand them. Only read commands are used:

@@ -99,7 +99,7 @@ class _SiteCardState extends State<SiteCard> {
                         ],
                         if (widget.serverHealths.isNotEmpty) ...[
                           const SizedBox(height: 4),
-                          _serverStatuses(context, compact: true),
+                          _serverStatuses(context),
                         ],
                         if (widget.site.versionChecking) ...[
                           const SizedBox(height: 4),
@@ -175,9 +175,10 @@ class _SiteCardState extends State<SiteCard> {
         child: RepoStatusText(status: widget.site.repoStatus!),
       );
 
-  /// On a collapsed row the server name is a small label in front of its badges,
-  /// so the same site on two servers can be told apart.
-  Widget _serverStatuses(BuildContext context, {required bool compact}) {
+  /// The server name is a small label in front of its badges, so the same site
+  /// on two servers can be told apart. These badges stay in the header even when
+  /// the row is expanded; the details do not repeat them.
+  Widget _serverStatuses(BuildContext context) {
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,7 +190,7 @@ class _SiteCardState extends State<SiteCard> {
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
-          ServerSiteStatus(health: entry.health, compact: compact),
+          ServerSiteStatus(health: entry.health, compact: true),
         ],
       ],
     );
@@ -205,8 +206,17 @@ class _SiteCardState extends State<SiteCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.serverHealths.isNotEmpty)
-            _serverStatuses(context, compact: false),
+          // The live version badges and the detail actions lead the pane; the
+          // security report below is deliberately collapsed until asked for.
+          _Versions(site: widget.site),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SiteActionBar(actions: actions),
+          ],
+          if (widget.site.repoStatus != null) ...[
+            const SizedBox(height: 8),
+            _status(context),
+          ],
           if (widget.site.versionChecking) ...[
             const SizedBox(height: 8),
             const Tooltip(
@@ -216,16 +226,6 @@ class _SiteCardState extends State<SiteCard> {
           ] else if (widget.site.versionCheck case final check?) ...[
             const SizedBox(height: 8),
             _VersionCheckDetails(check: check),
-          ],
-          const SizedBox(height: 8),
-          _Versions(site: widget.site),
-          if (widget.site.repoStatus != null) ...[
-            const SizedBox(height: 8),
-            _status(context),
-          ],
-          if (actions.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SiteActionBar(actions: actions),
           ],
         ],
       ),
@@ -500,7 +500,6 @@ class _VersionCheckDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final badges = versionCheckBadges(context, check);
     final latest = check.symfonyLatest;
 
     return Column(
@@ -512,7 +511,8 @@ class _VersionCheckDetails extends StatelessWidget {
               ?.copyWith(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: 6),
-        Wrap(spacing: 6, runSpacing: 4, children: badges),
+        // The compact badges stay in the row header above; repeating them here
+        // showed the same counts and Symfony version twice in the expanded row.
         if (check.error != null)
           Padding(
             padding: const EdgeInsets.only(top: 5),
@@ -525,28 +525,39 @@ class _VersionCheckDetails extends StatelessWidget {
           if (check.phpConstraint != null)
             _DetailRow(label: 'PHP constraint', value: check.phpConstraint!),
           if (check.symfony != null)
+            // The header badge already shows "current → latest"; show only the
+            // missing half here so the version is not printed twice.
             _DetailRow(
-              label: 'Symfony',
-              value: latest == null ? check.symfony! : '${check.symfony} → $latest',
+              label: latest == null ? 'Symfony' : 'Symfony latest',
+              value: latest ?? check.symfony!,
             ),
           if (check.advisories.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _SubTitle(
-              'URGENT: ${countLabel(check.advisories.length, 'security advisory', 'security advisories')}',
+            // Collapsed by default: the badge above already carries the count,
+            // so the title only names the section.
+            _CollapsibleSection(
+              title: 'URGENT: security advisories',
               urgent: true,
+              children: [
+                for (final advisory in check.advisories)
+                  _AdvisoryLine(advisory: advisory),
+              ],
             ),
-            for (final advisory in check.advisories)
-              _AdvisoryLine(advisory: advisory),
           ],
-          if (check.outdated.isNotEmpty) ...[
+          if (check.directOutdated.isNotEmpty) ...[
             const SizedBox(height: 6),
-            _SubTitle(countLabel(check.outdated.length, 'outdated package')),
-            for (final package in check.outdated) _PackageLine(package: package),
+            _CollapsibleSection(
+              title: 'Outdated packages',
+              children: [
+                for (final package in check.directOutdated)
+                  _PackageLine(package: package),
+              ],
+            ),
           ],
-          if (check.outdated.isEmpty && check.advisories.isEmpty)
+          if (check.directOutdated.isEmpty && check.advisories.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text('Everything is current.'),
+              child: Text('All direct dependencies are current.'),
             ),
         ],
       ],
@@ -567,6 +578,30 @@ class _SubTitle extends StatelessWidget {
           fontWeight: FontWeight.w600,
           color: urgent ? Theme.of(context).colorScheme.error : null,
         ),
+      );
+}
+
+/// A security detail whose lines can be opened on demand. Collapsed by default
+/// so a row with many advisories or packages stays short.
+class _CollapsibleSection extends StatelessWidget {
+  final String title;
+  final bool urgent;
+  final List<Widget> children;
+
+  const _CollapsibleSection({
+    required this.title,
+    this.urgent = false,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(left: 4, bottom: 2),
+        dense: true,
+        visualDensity: VisualDensity.compact,
+        title: _SubTitle(title, urgent: urgent),
+        children: children,
       );
 }
 
@@ -647,8 +682,7 @@ class _PackageLine extends StatelessWidget {
             ),
             Expanded(
               child: Text(
-                '${package.version} → ${package.latest}'
-                '${package.direct ? ' · direct' : ''}',
+                '${package.version} → ${package.latest}',
                 style: const TextStyle(fontSize: 12),
               ),
             ),
@@ -675,11 +709,11 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check) {
         foreground: error.$2,
         dense: true,
       ),
-    if (check.hasComposer && check.outdated.isNotEmpty)
+    if (check.hasComposer && check.directOutdated.isNotEmpty)
       InfoBadge(
         icon: Icons.update,
-        text: countLabel(check.outdated.length, 'outdated package'),
-        tooltip: check.outdated
+        text: countLabel(check.directOutdated.length, 'outdated package'),
+        tooltip: check.directOutdated
             .map((package) => '${package.name} ${package.version} → ${package.latest}')
             .join('\n'),
         background: warning.$1,

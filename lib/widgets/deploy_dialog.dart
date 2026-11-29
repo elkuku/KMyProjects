@@ -187,21 +187,30 @@ class _DeployDialogState extends State<DeployDialog> {
                   }),
                 ),
               const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  stage == _Stage.running ? 'Live deploy log' : 'Deploy log',
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
               PushLogView(
                 output: output,
                 raw: raw,
                 running: stage == _Stage.running,
                 controller: scroll,
               ),
-              if (stage != _Stage.running)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() => raw = !raw),
-                    icon: Icon(raw ? Icons.notes : Icons.terminal, size: 18),
-                    label: Text(raw ? 'Summary' : 'Show full output'),
-                  ),
+              // Available while the push is running too: the server writes its
+              // deploy log to the push output as it goes, so raw mode is useful live.
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => raw = !raw),
+                  icon: Icon(raw ? Icons.notes : Icons.terminal, size: 18),
+                  label: Text(raw ? 'Summary' : 'Show full output'),
                 ),
+              ),
             ],
           ],
         ),

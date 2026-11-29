@@ -104,8 +104,8 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ServerSiteStatus(health: widget.health),
-                    const SizedBox(height: 8),
+                    // The header already shows the same status badges; only the
+                    // context below is unique to the expanded details.
                     Text(
                       'On ${widget.serverName} · not in the projects (temporary)',
                       style: theme.textTheme.bodySmall

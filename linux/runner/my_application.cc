@@ -10,13 +10,29 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // GApplication can activate an already-running instance. Reuse its window
+  // instead of building a second Flutter view.
+  GtkWidget* window;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static void my_application_window_destroyed(GtkWidget* widget,
+                                            gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->window == widget) self->window = nullptr;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  if (self->window != nullptr) {
+    // A second launch asks the running instance to activate; raise its window
+    // instead of opening another one.
+    gtk_window_present(GTK_WINDOW(self->window));
+    return;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -51,6 +67,9 @@ static void my_application_activate(GApplication* application) {
   // window shrink below the width both panes need (see _body in lib/main.dart).
   gtk_window_set_default_size(window, 1200, 800);
   gtk_widget_set_size_request(GTK_WIDGET(window), 1100, 600);
+  self->window = GTK_WIDGET(window);
+  g_signal_connect(window, "destroy",
+                   G_CALLBACK(my_application_window_destroyed), self);
   gtk_widget_show(GTK_WIDGET(window));
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
@@ -126,8 +145,9 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+  // Unique by default: a second launch is routed to this instance before any
+  // Flutter/Dart work starts, so no short-lived extra window is shown.
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID,
-                                     "flags", G_APPLICATION_NON_UNIQUE,
                                      nullptr));
 }

@@ -197,9 +197,45 @@ void main() {
       expect(project.phpConstraint, '>=8.4');
       expect(project.symfony, '8.1.11');
       expect(project.symfonyLatest, '8.2.0');
+      // Composer's whole result is kept for the Symfony hint, but the warning
+      // only reports what the project declares directly.
       expect(project.outdated.length, 2);
+      expect(project.directOutdated.length, 1);
+      expect(project.directOutdated.single.name, 'symfony/http-kernel');
+      expect(project.directOutdated.single.direct, isTrue);
       expect(project.advisories.single.id, 'CVE-2026-133764');
       expect(project.advisories.single.package, 'twig/twig');
+    });
+
+    test('keeps indirect updates out of the outdated warning', () async {
+      final dir = await composerProject();
+      addTearDown(() => dir.delete(recursive: true));
+      final api = VersionCheckApi(
+        run: (_, arguments, onOutput, {workingDirectory}) async {
+          if (arguments.contains('outdated')) {
+            onOutput(jsonEncode({
+              'locked': [
+                {
+                  'name': 'twig/twig',
+                  'version': 'v3.30.0',
+                  'latest': 'v3.31.1',
+                  'direct-dependency': false,
+                },
+              ],
+            }));
+          } else {
+            onOutput(jsonEncode(auditJson));
+          }
+          return 0;
+        },
+      );
+
+      final project = await api.checkProject(siteAt(dir.path));
+
+      expect(project.status, ProjectVersionStatus.composer);
+      expect(project.outdated.length, 1);
+      expect(project.directOutdated, isEmpty);
+      expect(project.symfonyLatest, isNull);
     });
 
     test('reads advisories even though Composer exits 1 for them', () async {
@@ -255,6 +291,7 @@ void main() {
 
       expect(project.status, ProjectVersionStatus.error);
       expect(project.outdated.length, 2);
+      expect(project.directOutdated.length, 1);
       expect(project.error, contains('audit:'));
       expect(project.error, contains('network unreachable'));
     });

@@ -62,14 +62,18 @@ recognized from its scheme (without a version). No credential value is stored in
 ### Version and security check
 
 The read-only check runs once on startup, again on a server switch and whenever **Refresh** (⟳) is
-pressed. Its result is part of this list, not a separate screen:
+pressed. Its result is part of this window, not a separate screen:
 
-- a summary card above the projects shows the selected server's OS, Plesk and PHP CLI/FPM versions
-  and its apt update candidates; candidates from a `-security` origin are marked **URGENT**;
+- a summary card in the left pane shows the selected server's PHP CLI/FPM versions and apt update
+  candidates; candidates from a `-security` origin are marked **URGENT**. Plesk version, OS and
+  update count stay in the status panel there and are not repeated in the card;
 - each project row gets compact badges for advisories, outdated packages, a newer Symfony version and
-  failed checks. Expanding the row shows the repository, PHP constraint, Symfony/latest version,
-  aligned package/version columns and one advisory per line with CVE ID, title and affected versions.
-  Nothing is truncated.
+  failed checks. The outdated-package badge and list count only direct dependencies; transitive
+  updates are intentionally left out. The badges stay in the header and are not repeated in the
+  expanded details. The details open with the live version badges and their action buttons, followed
+  by the repository, PHP constraint and Symfony latest version. Security advisories and outdated
+  packages are collapsed sections; opening one shows every CVE ID, title and affected version, or the
+  aligned package/version columns. Nothing is truncated.
 
 Counts are singular or plural as appropriate (`1 advisory`, `2 advisories`). Projects without
 `composer.lock` and failed checks stay visible with their reason. The server summary is skipped when

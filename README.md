@@ -7,7 +7,7 @@ committed, pushed or deployed in its local repository. Shows the uncommitted cha
 diffs, deploys with one click, and opens a project in the browser, the file manager, a terminal,
 PhpStorm or VS Code. It can also show the read-only status report of a KMyServer or a Plesk server,
 and runs a read-only version/security check of that server and the local Composer projects on
-startup. The results are badges and full details in the project list, with a server summary above it.
+startup. The results are badges and full details in the project list, with a server summary in the left pane; shared values such as Plesk version and OS are not repeated.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/01_sites-dark.png">

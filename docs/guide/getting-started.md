@@ -41,7 +41,8 @@ existing project with its display name, local repository and GitHub repository, 
 wizard to **New on KMyServer** to create one there. See [Managing sites](./settings). To compare
 versions, add a server with its base URL in **Servers…** and put a subdomain on the project's
 [environment](./settings#environments); see [Site requirements](./site-requirements). The app allows
-one instance at a time: launching it again exits with a message rather than opening a second window.
+one instance at a time: launching it again raises the existing window rather than opening a second
+one. A per-user socket lock is the fallback if the desktop's application bus is unavailable.
 
 Your sites are saved in `~/.local/share/org.elkuku.kuku_project_checker/settings.json`,
 the theme choice in `preferences.json` next to it.

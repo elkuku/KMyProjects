@@ -129,10 +129,18 @@ class ProjectVersion {
   bool get hasComposer => status == ProjectVersionStatus.composer;
 
   /// The newest Symfony version Composer reports for this project, if it is outdated.
+  /// This intentionally uses all Composer results: Symfony is often only a transitive
+  /// dependency, but its newer version is still worth showing.
   String? get symfonyLatest => outdated
       .where((package) => package.name == 'symfony/http-kernel')
       .firstOrNull
       ?.latest;
+
+  /// Only packages declared directly by the project. Transitive updates are noise
+  /// here: the warning should tell you what you can actually bump in composer.json.
+  List<OutdatedPackage> get directOutdated => outdated
+      .where((package) => package.direct)
+      .toList(growable: false);
 
   /// All advisories share the package names; CVE IDs are used when there is no CVE.
   List<String> get cves => advisories.map((advisory) => advisory.id).toList();

@@ -30,6 +30,11 @@ class ServerStatusPanel extends StatelessWidget {
   /// The existing new-site wizard, linked here so site creation stays in one place.
   final NewSiteFromServer? onNewSite;
 
+  /// Optional content directly below the server title, before the health report.
+  /// The main window puts the version/security card here; the standalone screen
+  /// leaves it out.
+  final Widget? leading;
+
   const ServerStatusPanel({
     super.key,
     required this.server,
@@ -38,6 +43,7 @@ class ServerStatusPanel extends StatelessWidget {
     required this.run,
     this.actions = ServerAction.serverActions,
     this.onNewSite,
+    this.leading,
   });
 
   Future<bool> _runAction(BuildContext context, ServerAction action) async {
@@ -75,6 +81,7 @@ class ServerStatusPanel extends StatelessWidget {
             ),
           ],
         ),
+        if (leading case final Widget content?) content,
         FutureBuilder<ServerHealth>(
           future: report,
           builder: (context, snapshot) {

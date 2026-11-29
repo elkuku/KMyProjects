@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -172,6 +173,39 @@ void main() {
 
       expect(find.text('The push failed'), findsOneWidget);
       expect(find.text('Permission denied (publickey).'), findsOneWidget);
+    });
+
+    testWidgets('shows the live deploy log and allows raw output while running',
+        (tester) async {
+      final finished = Completer<int>();
+      await openDialog(tester, (repo, remote, branch, onOutput) async {
+        onOutput('remote: >>>==========');
+        onOutput('remote: **** Installing composer dependencies...');
+        onOutput('remote: % Total    % Received % Xferd');
+        onOutput('remote: <<<==========');
+        return finished.future;
+      });
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Deploy'));
+      await tester.pump();
+
+      expect(find.text('Deploying Shop …'), findsOneWidget);
+      expect(find.text('Live deploy log'), findsOneWidget);
+      expect(find.text('Installing composer dependencies'), findsOneWidget);
+      // The run frame and curl table are hidden in the summary view.
+      expect(find.text('remote: >>>=========='), findsNothing);
+      expect(find.text('remote: % Total    % Received % Xferd'), findsNothing);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Show full output'));
+      await tester.pump();
+
+      expect(find.text('remote: >>>=========='), findsOneWidget);
+      expect(find.text('remote: % Total    % Received % Xferd'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Summary'), findsOneWidget);
+
+      finished.complete(0);
+      await tester.pumpAndSettle();
+      expect(find.text('Deployed to production'), findsOneWidget);
     });
 
     testWidgets('says deployed when the server reports the end of its deploy',

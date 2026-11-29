@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kuku_project_checker/main.dart';
+import 'package:kuku_project_checker/screens/server_status_screen.dart';
 import 'package:kuku_project_checker/support/app_services.dart';
 import 'package:kuku_project_checker/support/preferences.dart';
 import 'package:kuku_project_checker/support/repo_status.dart';
@@ -12,6 +13,7 @@ import 'package:kuku_project_checker/support/settings.dart';
 import 'package:kuku_project_checker/support/site.dart';
 import 'package:kuku_project_checker/support/site_info.dart';
 import 'package:kuku_project_checker/support/version_check.dart';
+import 'package:kuku_project_checker/widgets/version_summary_card.dart';
 
 const plesk = Server(
   name: 'Plesk elkuku.dev',
@@ -67,6 +69,10 @@ VersionReport report() => VersionReport(
                 version: '8.1.11',
                 latest: '8.2.0',
                 direct: true),
+            OutdatedPackage(
+                name: 'twig/twig',
+                version: '3.30.0',
+                latest: '3.31.1'),
           ],
           advisories: const [
             SecurityAdvisory(
@@ -106,6 +112,8 @@ ServerHealth sampleHealth() => ServerHealth.fromJson({
       'schema': 1,
       'generatedAt': '2026-11-29T15:00:00Z',
       'host': 'server.elkuku.dev',
+      'source': 'plesk',
+      'pleskVersion': 'Product version: Plesk Obsidian 18.0.82.5',
       'problems': 0,
       'system': {
         'os': 'Debian',
@@ -173,7 +181,7 @@ Future<void> showApp(WidgetTester tester,
 }
 
 void main() {
-  testWidgets('the check fills the summary card and the project rows',
+  testWidgets('the check fills the left summary and the project rows',
       (tester) async {
     var checked = 0;
     await showApp(tester, check: () async {
@@ -183,28 +191,55 @@ void main() {
 
     expect(checked, 1);
     expect(find.byTooltip('Version check'), findsNothing);
+    expect(find.byType(VersionSummaryCard), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byType(VersionSummaryCard),
+        matching: find.byType(ServerStatusPanel),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('URGENT: 2 issues'), findsOneWidget);
+    // Plesk version comes from the status pane, not a second copy in the card.
     expect(find.text('Product version: Plesk Obsidian 18.0.82.5'), findsOneWidget);
+    // The version check's OS line was dropped to avoid repeating the status pane.
+    expect(find.text('Debian GNU/Linux 13 (trixie)'), findsNothing);
     expect(find.text('PHP CLI'), findsOneWidget);
     expect(find.text('URGENT: 1 security update'), findsOneWidget);
     expect(find.text('URGENT: 1 advisory'), findsOneWidget);
     expect(find.text('No composer.lock'), findsOneWidget);
   });
 
-  testWidgets('the expanded row has every project detail, with no page to open',
+  testWidgets('the expanded row has every detail without repeating badges',
       (tester) async {
     await showApp(tester);
 
     await tester.tap(find.byTooltip('Show details').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('URGENT: 1 security advisory'), findsOneWidget);
+    // Counts and Symfony versions stay once, in the row header above the details.
+    expect(find.text('URGENT: 1 advisory'), findsOneWidget);
+    expect(find.text('1 outdated package'), findsOneWidget);
+    expect(find.text('Symfony 8.1.11 → 8.2.0'), findsOneWidget);
+    expect(find.text('URGENT: 1 security advisory'), findsNothing);
+
+    // Both lists start collapsed; open each one to see the full report.
+    expect(find.text('URGENT: security advisories'), findsOneWidget);
+    expect(find.text('Outdated packages'), findsOneWidget);
+    expect(find.textContaining('CVE-2026-133745'), findsNothing);
+    expect(find.textContaining('symfony/http-kernel'), findsNothing);
+
+    await tester.tap(find.text('URGENT: security advisories'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('CVE-2026-133745'), findsOneWidget);
     expect(find.text('Affected: >=8.0,<8.1.12'), findsOneWidget);
-    expect(find.text('1 outdated package'), findsWidgets);
+
+    await tester.tap(find.text('Outdated packages'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('symfony/http-kernel'), findsOneWidget);
+    // The indirect Twig update is hidden from the warning and its list.
+    expect(find.textContaining('twig/twig'), findsNothing);
     expect(find.text('>=8.4'), findsOneWidget);
-    expect(find.text('8.1.11 → 8.2.0'), findsOneWidget);
   });
 
   testWidgets('refresh reruns the checks and keeps the rows in place',
