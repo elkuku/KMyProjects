@@ -11,20 +11,20 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/main.dart';
-import 'package:kuku_project_checker/support/app_services.dart';
-import 'package:kuku_project_checker/support/local_versions.dart';
-import 'package:kuku_project_checker/support/open_in.dart';
-import 'package:kuku_project_checker/support/preferences.dart';
-import 'package:kuku_project_checker/support/repo_changes.dart';
-import 'package:kuku_project_checker/support/repo_status.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_api.dart';
-import 'package:kuku_project_checker/support/server_health.dart';
-import 'package:kuku_project_checker/support/settings.dart';
-import 'package:kuku_project_checker/support/site.dart';
-import 'package:kuku_project_checker/support/site_info.dart';
-import 'package:kuku_project_checker/support/version_check.dart';
+import 'package:kmy_projects/main.dart';
+import 'package:kmy_projects/support/app_services.dart';
+import 'package:kmy_projects/support/local_versions.dart';
+import 'package:kmy_projects/support/open_in.dart';
+import 'package:kmy_projects/support/preferences.dart';
+import 'package:kmy_projects/support/repo_changes.dart';
+import 'package:kmy_projects/support/repo_status.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_api.dart';
+import 'package:kmy_projects/support/server_health.dart';
+import 'package:kmy_projects/support/settings.dart';
+import 'package:kmy_projects/support/site.dart';
+import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/support/version_check.dart';
 
 /// A sample project with one environment on the test VM. The project stores only
 /// a subdomain; the server's base URL makes the full address.
@@ -328,6 +328,20 @@ final sampleVersionReport = VersionReport(
           affectedVersions: '>=3.0.0,<3.31.1',
         ),
       ],
+      outdatedAssets: const [
+        OutdatedAsset(
+          name: 'bootstrap',
+          current: '5.2.0',
+          latest: '5.3.0',
+          status: 'update-possible',
+        ),
+      ],
+      outdatedRecipes: const [
+        OutdatedRecipe(
+          package: 'symfony/framework-bundle',
+          status: 'update available',
+        ),
+      ],
     ),
     const ProjectVersion(
       name: 'Blog',
@@ -417,13 +431,16 @@ AppServices sampleServices({FetchServerHealth? fetchServerHealth}) =>
     AppServices(
       settings: SampleSettings(),
       fetchServerHealth: fetchServerHealth ?? ((_) async => sampleHealth),
-      checkVersions: (_, __) async => sampleVersionReport,
+      checkVersions: (_, __, {onProjectChecked}) async => sampleVersionReport,
       fetchInfo: (url) async =>
           versions[url] ?? (throw const SocketException('Connection refused')),
       checkRepo: (path, _) async => statuses[path]!,
       // The screenshots never read the real repositories or run the local PHP binary.
       readLocal: (_) async => const LocalVersions(
-          symfony: '8.1.11', php: '8.5.12', dbPlatform: 'mariadb', dbVersion: '12.3'),
+          symfony: '8.1.11',
+          php: '8.5.12',
+          dbPlatform: 'mariadb',
+          dbVersion: '12.3'),
       // Like a typical project: the code on GitHub, the deploys to a Plesk repository.
       upstreamTime: (_) async =>
           DateTime.now().subtract(const Duration(minutes: 15)),

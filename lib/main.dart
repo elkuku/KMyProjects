@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'support/app_services.dart';
 import 'support/kmyserver.dart';
+import 'support/local_server.dart';
 import 'support/preferences.dart';
 import 'support/repo_status.dart';
 import 'support/single_instance.dart';
@@ -38,7 +39,7 @@ Future<void> main() async {
   // once, without starting a GTK event loop.
   _instance = await SingleInstance.acquire();
   if (_instance == null) {
-    stderr.writeln('KuKuProjectChecker is already running.');
+    stderr.writeln('KMyProjects is already running.');
     // The Linux runner starts its event loop before Dart main; returning is
     // not enough to end a rejected second launch.
     exit(0);
@@ -155,13 +156,13 @@ class _MyAppState extends State<MyApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'KuKu Project Checker',
+      title: 'KMyProjects',
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
       themeMode: themeMode,
       home: MyHomePage(
-        title: 'KuKu Project Checker',
+        title: 'KMyProjects',
         themeMode: themeMode,
         onSwitchTheme: _switchTheme,
         services: services,
@@ -409,7 +410,21 @@ class _MyHomePageState extends State<MyHomePage> {
       });
     }
     try {
-      final fresh = await services.checkVersions(checked, active);
+      final fresh = await services.checkVersions(
+        checked,
+        active,
+        onProjectChecked: (site, project) {
+          if (!mounted) return;
+          setState(() {
+            for (final info in siteInfos) {
+              if (identical(info.site, site)) {
+                info.versionCheck = project;
+                info.versionChecking = false;
+              }
+            }
+          });
+        },
+      );
       final report = serverSwitch && previous != null
           ? _mergeVersionReport(fresh, checked, previous)
           : fresh;
@@ -578,6 +593,25 @@ class _MyHomePageState extends State<MyHomePage> {
       loadInfos();
       _reloadHealth();
     }
+  }
+
+  /// Runs the project's fixed local `bin/start` or `bin/stop` script.
+  Future<void> _runLocalServerAction(
+      SiteInfo info, LocalServerAction action) async {
+    final repoPath = info.repoPath;
+    if (repoPath == null) return;
+
+    final output = <String>[];
+    final exitCode =
+        await services.localServerAction(repoPath, action, output.add);
+    if (!mounted) return;
+
+    final verb = action == LocalServerAction.start ? 'started' : 'stopped';
+    _showMessage(
+      exitCode == 0
+          ? '${info.name} $verb'
+          : 'Could not ${action.name} ${info.name}',
+    );
   }
 
   /// Writes the edited environments back to the setting [info] came from.
@@ -1306,6 +1340,12 @@ class _MyHomePageState extends State<MyHomePage> {
               ? null
               : (status) => _deploy(siteInfo, status),
           serverHealths: _cardHealths(siteInfo),
+          localServerStatus: siteInfo.repoPath == null
+              ? null
+              : () => services.localServerStatus(siteInfo.repoPath!),
+          onLocalServerAction: siteInfo.repoPath == null
+              ? null
+              : (action) => _runLocalServerAction(siteInfo, action),
         );
       },
     );

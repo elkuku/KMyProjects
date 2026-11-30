@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/screens/changes_screen.dart';
-import 'package:kuku_project_checker/support/repo_changes.dart';
+import 'package:kmy_projects/screens/changes_screen.dart';
+import 'package:kmy_projects/support/repo_changes.dart';
 
 Future<void> git(String dir, List<String> args) async {
   final result = await Process.run('git', [

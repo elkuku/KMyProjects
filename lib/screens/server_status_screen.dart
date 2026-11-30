@@ -74,11 +74,6 @@ class ServerStatusPanel extends StatelessWidget {
               child: Text('Server: ${server.name}',
                   style: theme.textTheme.titleMedium),
             ),
-            IconButton(
-              onPressed: onReload,
-              tooltip: 'Refresh',
-              icon: const Icon(Icons.refresh),
-            ),
           ],
         ),
         if (leading case final Widget content?) content,
@@ -245,7 +240,8 @@ class ServerStatusReport extends StatelessWidget {
         children: [
           _Section(
             title: report.host.isEmpty ? 'Server' : report.host,
-            subtitle: 'Checked $generated · ${countLabel(report.problems, 'problem')}',
+            subtitle:
+                'Checked $generated · ${countLabel(report.problems, 'problem')}',
             children: [
               if (warnings.isEmpty)
                 const _StatusLine(
@@ -541,7 +537,8 @@ class _PanelErrors extends StatelessWidget {
       child: ExpansionTile(
         leading: Icon(Icons.error_outline, color: colors.error),
         title: const Text('Panel log errors · last 20'),
-        subtitle: Text('${countLabel(entries.length, 'entry', 'entries')} found'),
+        subtitle:
+            Text('${countLabel(entries.length, 'entry', 'entries')} found'),
         childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
         children: [
           for (final entry in entries) _PanelErrorRow(entry: entry),

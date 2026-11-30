@@ -29,9 +29,8 @@ class SiteTarget {
 
   /// The full address, using the selected server's base URL for new environments.
   /// A subdomain without a server cannot be expanded, but is still worth showing.
-  String urlFor(Server? server) => subdomain.isEmpty
-      ? url
-      : server?.siteUrl(subdomain) ?? subdomain;
+  String urlFor(Server? server) =>
+      subdomain.isEmpty ? url : server?.siteUrl(subdomain) ?? subdomain;
 
   /// The host of a legacy [url], or the subdomain of a new environment.
   String get domain =>
@@ -73,7 +72,8 @@ class SiteTarget {
   Map<String, dynamic> toJson() => {
         'name': name,
         'server': server,
-        if (subdomain.isNotEmpty) 'subdomain': subdomain
+        if (subdomain.isNotEmpty)
+          'subdomain': subdomain
         // Old settings keep their full URL until the project is edited.
         else
           'url': url,
@@ -136,8 +136,8 @@ class Site {
       repoPath.trim().isNotEmpty &&
       githubRepo.trim().isNotEmpty &&
       targets.isNotEmpty &&
-      targets.every((target) =>
-          target.subdomain.isNotEmpty || target.url.isNotEmpty);
+      targets.every(
+          (target) => target.subdomain.isNotEmpty || target.url.isNotEmpty);
 
   /// The required fields this record still lacks, in the order the edit form shows them.
   List<String> get missingRequiredFields => [
@@ -145,8 +145,8 @@ class Site {
         if (repoPath.trim().isEmpty) 'local repository',
         if (githubRepo.trim().isEmpty) 'GitHub repository',
         if (targets.isEmpty ||
-            targets.any((target) =>
-                target.subdomain.isEmpty && target.url.isEmpty))
+            targets.any(
+                (target) => target.subdomain.isEmpty && target.url.isEmpty))
           'environment address',
       ];
 
@@ -223,6 +223,15 @@ class Site {
     final list = parts.toList();
     final repo = list[1].replaceFirst(RegExp(r'\.git$'), '');
     return (list[0], repo);
+  }
+
+  /// A public, stable project id: the GitHub `owner/repo` path.
+  ///
+  /// It is empty for old, incomplete records. GitHub repository names are unique
+  /// per owner, so this identifies the project wherever it runs.
+  String get projectId {
+    final ownerRepo = githubOwnerRepo;
+    return ownerRepo == null ? '' : '${ownerRepo.$1}/${ownerRepo.$2}';
   }
 
   /// An error for an environment address, or null if [text] is a full http(s) URL.

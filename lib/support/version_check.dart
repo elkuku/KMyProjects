@@ -10,7 +10,8 @@ import 'site.dart';
 /// Runs the read-only version/security check on demand: one server over SSH and every local
 /// project through its installed Composer. Nothing is installed or changed.
 typedef CheckVersions = Future<VersionReport> Function(
-    List<Site> sites, Server? server);
+    List<Site> sites, Server? server,
+    {void Function(Site site, ProjectVersion project)? onProjectChecked});
 
 class VersionReport {
   final DateTime? generatedAt;
@@ -36,6 +37,12 @@ class VersionReport {
   int get urgentTotal => urgentAdvisories + urgentUpdates;
 
   bool get hasUrgent => urgentTotal > 0;
+
+  int get outdatedAssetCount =>
+      projects.fold(0, (sum, project) => sum + project.outdatedAssets.length);
+
+  int get outdatedRecipeCount =>
+      projects.fold(0, (sum, project) => sum + project.outdatedRecipes.length);
 }
 
 class ServerVersion {
@@ -114,6 +121,8 @@ class ProjectVersion {
   final String? symfony;
   final List<OutdatedPackage> outdated;
   final List<SecurityAdvisory> advisories;
+  final List<OutdatedAsset> outdatedAssets;
+  final List<OutdatedRecipe> outdatedRecipes;
 
   const ProjectVersion({
     required this.name,
@@ -124,6 +133,8 @@ class ProjectVersion {
     this.symfony,
     this.outdated = const [],
     this.advisories = const [],
+    this.outdatedAssets = const [],
+    this.outdatedRecipes = const [],
   });
 
   bool get hasComposer => status == ProjectVersionStatus.composer;
@@ -138,9 +149,8 @@ class ProjectVersion {
 
   /// Only packages declared directly by the project. Transitive updates are noise
   /// here: the warning should tell you what you can actually bump in composer.json.
-  List<OutdatedPackage> get directOutdated => outdated
-      .where((package) => package.direct)
-      .toList(growable: false);
+  List<OutdatedPackage> get directOutdated =>
+      outdated.where((package) => package.direct).toList(growable: false);
 
   /// All advisories share the package names; CVE IDs are used when there is no CVE.
   List<String> get cves => advisories.map((advisory) => advisory.id).toList();
@@ -169,6 +179,38 @@ class OutdatedPackage {
         status: _string(json['latest-status']),
         direct: json['direct-dependency'] == true,
       );
+}
+
+/// One outdated JavaScript package from `importmap:outdated`.
+class OutdatedAsset {
+  final String name;
+  final String current;
+  final String latest;
+  final String status;
+
+  const OutdatedAsset({
+    required this.name,
+    this.current = '',
+    this.latest = '',
+    this.status = '',
+  });
+
+  factory OutdatedAsset.fromJson(Map<String, dynamic> json) => OutdatedAsset(
+        name: _string(json['name']),
+        current: _version(json['current']),
+        latest: _version(json['latest']),
+        status: _string(json['latest-status']),
+      );
+}
+
+/// One outdated Symfony Flex recipe from `composer recipes --outdated`.
+class OutdatedRecipe {
+  final String package;
+
+  /// `update available` or `recipe not installed`.
+  final String status;
+
+  const OutdatedRecipe({required this.package, this.status = 'outdated'});
 }
 
 class SecurityAdvisory {
@@ -217,7 +259,11 @@ class VersionCheckApi {
     return home == null ? 'version-check' : '$home/.local/bin/version-check';
   }
 
-  Future<VersionReport> checkAll(List<Site> sites, Server? server) async {
+  Future<VersionReport> checkAll(
+    List<Site> sites,
+    Server? server, {
+    void Function(Site site, ProjectVersion project)? onProjectChecked,
+  }) async {
     ServerVersion? checked;
     String? serverError;
     if (server != null && server.hasHealthCheck) {
@@ -228,10 +274,15 @@ class VersionCheckApi {
       }
     }
 
-    final projects = <ProjectVersion>[];
-    for (final site in sites) {
-      projects.add(await checkProject(site));
-    }
+    // Projects are independent: they are checked in parallel and each one reports
+    // as soon as its own result is ready, so a row spinner can disappear early.
+    final projects = await Future.wait([
+      for (final site in sites)
+        checkProject(site).then((project) {
+          onProjectChecked?.call(site, project);
+          return project;
+        }),
+    ]);
     return VersionReport(
       generatedAt: DateTime.now(),
       server: checked,
@@ -311,6 +362,8 @@ class VersionCheckApi {
     final errors = <String>[];
     List<OutdatedPackage> outdated = const [];
     List<SecurityAdvisory> advisories = const [];
+    List<OutdatedAsset> outdatedAssets = const [];
+    List<OutdatedRecipe> outdatedRecipes = const [];
 
     try {
       final json = await _composer(folder, const [
@@ -347,6 +400,22 @@ class VersionCheckApi {
       errors.add('audit: ${_errorText(error)}');
     }
 
+    if (await File('$folder/importmap.php').exists()) {
+      try {
+        outdatedAssets = await _outdatedAssets(folder);
+      } catch (error) {
+        errors.add('assets: ${_errorText(error)}');
+      }
+    }
+
+    if (await _usesFlex(folder)) {
+      try {
+        outdatedRecipes = await _outdatedRecipes(folder);
+      } catch (error) {
+        errors.add('recipes: ${_errorText(error)}');
+      }
+    }
+
     return ProjectVersion(
       name: name,
       repoPath: repoPath,
@@ -358,7 +427,68 @@ class VersionCheckApi {
       symfony: symfony,
       outdated: outdated,
       advisories: advisories,
+      outdatedAssets: outdatedAssets,
+      outdatedRecipes: outdatedRecipes,
     );
+  }
+
+  /// AssetMapper is only relevant when the project has an import map.
+  Future<List<OutdatedAsset>> _outdatedAssets(String folder) async {
+    final output = <String>[];
+    final exitCode = await run(
+      'php',
+      ['bin/console', 'importmap:outdated', '--format=json'],
+      output.add,
+      workingDirectory: folder,
+    );
+    if (exitCode != 0 && exitCode != 1) {
+      throw Exception(
+          'importmap:outdated exited $exitCode\n${output.join('\n')}');
+    }
+
+    final array = _jsonArray(output);
+    return [
+      for (final value in array) OutdatedAsset.fromJson(_map(value)),
+    ];
+  }
+
+  /// Symfony Flex recipes are only relevant when Flex is installed.
+  Future<bool> _usesFlex(String folder) async {
+    try {
+      final manifest =
+          jsonDecode(await File('$folder/composer.json').readAsString());
+      final require = _map(manifest['require']);
+      final dev = _map(manifest['require-dev']);
+      return require['symfony/flex'] != null || dev['symfony/flex'] != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<OutdatedRecipe>> _outdatedRecipes(String folder) async {
+    final output = <String>[];
+    final exitCode = await run(
+      'composer',
+      ['--no-interaction', '--no-ansi', 'recipes', '--outdated'],
+      output.add,
+      workingDirectory: folder,
+    );
+    if (exitCode != 0 && exitCode != 1) {
+      throw Exception(
+          'composer recipes exited $exitCode\n${output.join('\n')}');
+    }
+
+    final recipes = <OutdatedRecipe>[];
+    final pattern = RegExp(r'^\s*\*\s+([^\s]+)(?:\s+\((.+)\))?\s*$');
+    for (final line in output) {
+      final match = pattern.firstMatch(line);
+      if (match == null) continue;
+      recipes.add(OutdatedRecipe(
+        package: match.group(1)!,
+        status: match.group(2) ?? 'outdated',
+      ));
+    }
+    return recipes;
   }
 
   Future<Map<String, dynamic>> _composer(String folder, List<String> arguments,
@@ -390,6 +520,21 @@ class VersionCheckApi {
       throw const FormatException('Check output was not an object');
     }
     return decoded;
+  }
+
+  /// Same as [_json], for a command that answers with an array.
+  List<Object?> _jsonArray(List<String> output) {
+    final text = output.join('\n');
+    final start = text.indexOf('[');
+    final end = text.lastIndexOf(']');
+    if (start < 0 || end <= start) {
+      throw FormatException('No JSON array in check output', text);
+    }
+    final decoded = jsonDecode(text.substring(start, end + 1));
+    if (decoded is! List) {
+      throw const FormatException('Check output was not an array');
+    }
+    return List<Object?>.from(decoded);
   }
 }
 

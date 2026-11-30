@@ -26,7 +26,7 @@ so they need `git`.
 | `lib/support/server_health.dart` | The typed v1 health report for both sources; flattens its warnings for the status page. |
 | `lib/support/panel_log.dart` | Splits a panel log line into timestamp, level, source and message for the collapsed error list. |
 | `lib/support/plural.dart` | Shared singular/plural count labels (`1 advisory`, `2 advisories`). |
-| `lib/support/version_check.dart` | Runs the read-only workstation `version-check --json` and local Composer `outdated`/`audit` commands; typed report with urgent security flags and direct-only outdated warnings. |
+| `lib/support/version_check.dart` | Runs the read-only workstation `version-check --json`, local Composer `outdated`/`audit`, `importmap:outdated` and `composer recipes --outdated` commands; typed report with urgent security flags, direct-only outdated warnings, AssetMapper packages and Symfony Flex recipes. |
 | `lib/support/site_creator.dart` | New site from a template: site-add over SSH, clone, GitHub repo. |
 | `lib/support/kmyserver.dart` | Recognizes KMyServer site remotes; the ssh arguments for `site-deploy` (rollback). |
 | `lib/support/repo_status.dart` | Branch, uncommitted, unpushed and undeployed counts, from local git data only. |
@@ -40,7 +40,7 @@ The documentation is built with [VitePress](https://vitepress.dev/):
 
 ```bash
 npm install
-npm run docs:dev      # http://localhost:5173/KuKuProjectChecker/
+npm run docs:dev      # http://localhost:5173/KMyProjects/
 npm run docs:build
 ```
 

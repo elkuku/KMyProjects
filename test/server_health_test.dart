@@ -1,9 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_api.dart';
-import 'package:kuku_project_checker/support/server_health.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_api.dart';
+import 'package:kmy_projects/support/server_health.dart';
 
 Map<String, dynamic> _report({bool healthy = false}) => {
       'schema': 1,

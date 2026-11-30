@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/link.dart';
 
+import '../support/local_server.dart';
 import '../support/local_versions.dart';
 import '../support/plural.dart';
 import '../support/repo_status.dart';
@@ -7,7 +9,9 @@ import '../support/server_health.dart' show SiteHealth;
 import '../support/site_info.dart';
 import '../support/version_check.dart'
     show
+        OutdatedAsset,
         OutdatedPackage,
+        OutdatedRecipe,
         ProjectVersion,
         ProjectVersionStatus,
         SecurityAdvisory;
@@ -46,6 +50,12 @@ class SiteCard extends StatefulWidget {
   /// What each KMyServer reports about this project's environments there.
   final List<SiteServerHealth> serverHealths;
 
+  /// Reads the local dev server state; null without a local repository.
+  final LocalServerStatusReader? localServerStatus;
+
+  /// Runs the project's fixed `bin/start` or `bin/stop` script.
+  final Future<void> Function(LocalServerAction action)? onLocalServerAction;
+
   const SiteCard({
     super.key,
     required this.site,
@@ -55,6 +65,8 @@ class SiteCard extends StatefulWidget {
     this.onTap,
     this.onDeploy,
     this.serverHealths = const [],
+    this.localServerStatus,
+    this.onLocalServerAction,
   });
 
   @override
@@ -94,21 +106,26 @@ class _SiteCardState extends State<SiteCard> {
                       const SizedBox(width: 4),
                     ],
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _title(context),
-                          // The header is icons only, on one horizontal line.
-                          // Expanding moves the labelled reports into the details.
-                          if (!expanded) ...[
-                            const SizedBox(height: 2),
-                            _HeaderBadges(
-                              site: widget.site,
-                              healths: widget.serverHealths,
-                            ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (!expanded &&
+                                widget.localServerStatus != null) ...[
+                              _LocalServerBadge(
+                                status: widget.localServerStatus!,
+                                fallbackUrl: widget.site.url,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            ..._title(context),
+                            const SizedBox(width: 6),
+                            ..._headerBadges(context),
                           ],
-                        ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -149,27 +166,57 @@ class _SiteCardState extends State<SiteCard> {
     );
   }
 
-  Widget _title(BuildContext context) {
+  List<Widget> _title(BuildContext context) {
     final theme = Theme.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          widget.site.name,
-          style:
-              theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-          overflow: TextOverflow.ellipsis,
-        ),
-        Text(
-          widget.site.url,
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
-    );
+    return [
+      Text(
+        widget.site.name,
+        style:
+            theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+        overflow: TextOverflow.ellipsis,
+      ),
+    ];
+  }
+
+  /// The icons shown beside the title in the collapsed row. They are kept in
+  /// one line: the parent [Wrap] puts them beside the title, not under it.
+  List<Widget> _headerBadges(BuildContext context) {
+    if (expanded) return const [];
+
+    final badges = <Widget>[];
+    if (!widget.site.isComplete) {
+      badges.add(_IncompleteBanner(
+        fields: widget.site.site?.missingRequiredFields ??
+            const ['required fields'],
+        iconOnly: true,
+      ));
+    }
+    for (final health in widget.serverHealths) {
+      // With several servers the icons alone are ambiguous, so each group starts
+      // with its server's name, as in the expanded details.
+      if (widget.serverHealths.length > 1) {
+        final theme = Theme.of(context);
+        badges.add(Padding(
+          padding: const EdgeInsets.only(left: 2, right: 1),
+          child: Text(
+            health.server,
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ));
+      }
+      badges.addAll(serverStatusBadges(context, health.health, compact: true));
+    }
+    if (widget.site.versionChecking) {
+      badges.add(const Tooltip(
+        message: 'Checking versions and advisories…',
+        child: _VersionSpinner(),
+      ));
+    } else if (widget.site.versionCheck case final check?) {
+      badges.addAll(versionCheckBadges(context, check, iconOnly: true));
+    }
+    return badges;
   }
 
   Widget _status(BuildContext context) => DefaultTextStyle.merge(
@@ -204,42 +251,79 @@ class _SiteCardState extends State<SiteCard> {
         .toList();
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 8, 8, 10),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Collapsed badges are icons only; their full labels and the server
-          // reports live here. Security lists stay collapsed until asked for.
           if (!widget.site.isComplete) ...[
             _IncompleteBanner(
               fields: widget.site.site?.missingRequiredFields ??
                   const ['required fields'],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
           ],
-          if (widget.serverHealths.isNotEmpty) ...[
-            _serverStatuses(context, iconOnly: false),
-            const SizedBox(height: 8),
-          ],
-          _Versions(site: widget.site),
-          if (actions.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            SiteActionBar(actions: actions),
-          ],
-          if (widget.site.repoStatus != null) ...[
-            const SizedBox(height: 8),
-            _status(context),
-          ],
-          if (widget.site.versionChecking) ...[
-            const SizedBox(height: 8),
-            const Tooltip(
-              message: 'Checking versions and advisories…',
-              child: _VersionSpinner(),
+          if (widget.site.projectId.isNotEmpty ||
+              widget.site.url.isNotEmpty ||
+              widget.localServerStatus != null)
+            _DetailSection(
+              title: 'Project',
+              children: [
+                if (widget.site.projectId.isNotEmpty)
+                  _DetailRow(
+                    label: 'Project ID',
+                    value: widget.site.projectId,
+                  ),
+                if (widget.site.url.isNotEmpty)
+                  _LinkDetailRow(
+                    label: 'Address',
+                    url: widget.site.url,
+                  ),
+                if (widget.localServerStatus != null)
+                  _LocalServerControls(
+                    status: widget.localServerStatus!,
+                    onAction: widget.onLocalServerAction,
+                    fallbackUrl: widget.site.url,
+                  ),
+              ],
             ),
-          ] else if (widget.site.versionCheck case final check?) ...[
-            const SizedBox(height: 8),
-            _VersionCheckDetails(check: check),
-          ],
+          if (widget.serverHealths.isNotEmpty)
+            _DetailSection(
+              title: 'Server status',
+              children: [
+                _serverStatuses(context, iconOnly: false),
+                _RemoteCodeComparison(
+                  site: widget.site,
+                  healths: widget.serverHealths,
+                ),
+              ],
+            ),
+          _DetailSection(
+            title: 'Versions',
+            children: [_Versions(site: widget.site)],
+          ),
+          if (widget.site.versionChecking || widget.site.versionCheck != null)
+            _DetailSection(
+              title: 'Checks',
+              children: [
+                if (widget.site.versionChecking)
+                  const Tooltip(
+                    message: 'Checking versions and advisories…',
+                    child: _VersionSpinner(),
+                  )
+                else if (widget.site.versionCheck case final check?)
+                  _VersionCheckDetails(check: check),
+              ],
+            ),
+          if (widget.site.repoStatus != null)
+            _DetailSection(
+              title: 'Repository',
+              children: [_status(context)],
+            ),
+          if (actions.isNotEmpty)
+            _DetailSection(
+              title: 'Actions',
+              children: [SiteActionBar(actions: actions)],
+            ),
         ],
       ),
     );
@@ -474,6 +558,47 @@ class _CountButton extends StatelessWidget {
   }
 }
 
+/// A small play badge for a project that is running locally.
+///
+/// Clicking it opens the local server in the default browser.
+class _LocalServerBadge extends StatelessWidget {
+  final LocalServerStatusReader status;
+  final String fallbackUrl;
+
+  const _LocalServerBadge({required this.status, required this.fallbackUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<LocalServerStatus>(
+      future: status(),
+      builder: (context, snapshot) {
+        final info = snapshot.data;
+        if (info == null || !info.running) return const SizedBox.shrink();
+
+        final url = info.url ?? fallbackUrl;
+        final uri = Uri.tryParse(url);
+        if (uri == null) return const SizedBox.shrink();
+
+        return Link(
+          uri: uri,
+          builder: (context, followLink) => InkWell(
+            onTap: followLink,
+            child: InfoBadge(
+              icon: Icons.play_circle_fill,
+              text: 'Running',
+              tooltip: 'Running locally\nOpen $url',
+              background: Colors.blue,
+              foreground: Colors.white,
+              dense: true,
+              iconOnly: true,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// An old record that lacks one of the now required project fields. The banner
 /// names them so the user knows what the Edit dialog will mark and suggest.
 class _IncompleteBanner extends StatelessWidget {
@@ -494,68 +619,6 @@ class _IncompleteBanner extends StatelessWidget {
       foreground: colors.onErrorContainer,
       dense: true,
       iconOnly: iconOnly,
-    );
-  }
-}
-
-/// Every collapsed badge in a single horizontal line: incomplete-field warning,
-/// all server reports, and the version/security result. The line scales down if
-/// a project has more badges than fit, so it never becomes a second row.
-class _HeaderBadges extends StatelessWidget {
-  final SiteInfo site;
-  final List<SiteServerHealth> healths;
-
-  const _HeaderBadges({required this.site, required this.healths});
-
-  @override
-  Widget build(BuildContext context) {
-    final badges = <Widget>[];
-
-    if (!site.isComplete) {
-      badges.add(_IncompleteBanner(
-        fields: site.site?.missingRequiredFields ?? const ['required fields'],
-        iconOnly: true,
-      ));
-    }
-    // With several servers the icons alone are ambiguous, so each group starts
-    // with its server's name, as in the expanded details.
-    final theme = Theme.of(context);
-    for (final health in healths) {
-      if (healths.length > 1) {
-        badges.add(Padding(
-          padding: const EdgeInsets.only(left: 2, right: 1),
-          child: Text(
-            health.server,
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ));
-      }
-      badges.addAll(serverStatusBadges(context, health.health, compact: true));
-    }
-    if (site.versionChecking) {
-      badges.add(const Tooltip(
-        message: 'Checking versions and advisories…',
-        child: _VersionSpinner(),
-      ));
-    } else if (site.versionCheck case final check?) {
-      badges.addAll(versionCheckBadges(context, check, iconOnly: true));
-    }
-
-    if (badges.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
-      height: 24,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            for (final badge in badges) ...[badge, const SizedBox(width: 2)],
-          ],
-        ),
-      ),
     );
   }
 }
@@ -625,6 +688,26 @@ class _VersionCheckDetails extends StatelessWidget {
               children: [
                 for (final package in check.directOutdated)
                   _PackageLine(package: package),
+              ],
+            ),
+          ],
+          if (check.outdatedAssets.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _CollapsibleSection(
+              title: 'Outdated assets',
+              children: [
+                for (final asset in check.outdatedAssets)
+                  _AssetLine(asset: asset),
+              ],
+            ),
+          ],
+          if (check.outdatedRecipes.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            _CollapsibleSection(
+              title: 'Outdated recipes',
+              children: [
+                for (final recipe in check.outdatedRecipes)
+                  _RecipeLine(recipe: recipe),
               ],
             ),
           ],
@@ -702,6 +785,264 @@ class _DetailRow extends StatelessWidget {
       );
 }
 
+/// One titled block in the expanded details, so the information stays readable.
+class _DetailSection extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+
+  const _DetailSection({required this.title, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title.toUpperCase(),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+/// One detail row whose value is a real link.
+class _LinkDetailRow extends StatelessWidget {
+  final String label;
+  final String url;
+
+  const _LinkDetailRow({required this.label, required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.primary,
+      decoration: TextDecoration.underline,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(label,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          Expanded(
+            child: Link(
+              uri: Uri.parse(url),
+              builder: (context, followLink) => InkWell(
+                onTap: followLink,
+                child: Text(
+                  url,
+                  style: style,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The local dev server of one Symfony project, with its start/stop scripts.
+class _LocalServerControls extends StatefulWidget {
+  final LocalServerStatusReader status;
+  final Future<void> Function(LocalServerAction action)? onAction;
+
+  /// Used when the local server is not running or does not report an address.
+  final String fallbackUrl;
+
+  const _LocalServerControls({
+    required this.status,
+    this.onAction,
+    required this.fallbackUrl,
+  });
+
+  @override
+  State<_LocalServerControls> createState() => _LocalServerControlsState();
+}
+
+class _LocalServerControlsState extends State<_LocalServerControls> {
+  late Future<LocalServerStatus> _status = widget.status();
+  bool _busy = false;
+
+  Future<void> _run(LocalServerAction action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.onAction?.call(action);
+    } finally {
+      setState(() {
+        _status = widget.status();
+        _busy = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return FutureBuilder<LocalServerStatus>(
+      future: _status,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return InfoBadge(
+            icon: Icons.dns_outlined,
+            text: 'Local status unavailable',
+            tooltip: '${snapshot.error}',
+            background: colors.errorContainer,
+            foreground: colors.onErrorContainer,
+          );
+        }
+        if (!snapshot.hasData) return const _VersionSpinner();
+
+        final status = snapshot.data!;
+        final warning = _warningColors(context);
+        final runningBadge = InfoBadge(
+          icon: status.running
+              ? Icons.play_circle_outline
+              : Icons.stop_circle_outlined,
+          text: status.running ? 'Running locally' : 'Not running locally',
+          tooltip: [
+            if (status.url != null) 'Address: ${status.url}',
+            if (!status.canStart && !status.canStop)
+              'No bin/start or bin/stop script in this project.',
+          ].join('\n'),
+          background: status.running ? null : warning.$1,
+          foreground: status.running ? null : warning.$2,
+        );
+
+        final start = status.canStart && !status.running
+            ? FilledButton.tonalIcon(
+                onPressed: _busy || widget.onAction == null
+                    ? null
+                    : () => _run(LocalServerAction.start),
+                icon: _busy
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.play_arrow, size: 18),
+                label: const Text('Start'),
+              )
+            : null;
+        final stop = status.canStop && status.running
+            ? FilledButton.tonalIcon(
+                onPressed: _busy || widget.onAction == null
+                    ? null
+                    : () => _run(LocalServerAction.stop),
+                icon: _busy
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.stop, size: 18),
+                label: const Text('Stop'),
+              )
+            : null;
+
+        final openUrl = status.url ?? widget.fallbackUrl;
+        final open = status.running && openUrl.isNotEmpty
+            ? Link(
+                uri: Uri.parse(openUrl),
+                builder: (context, followLink) => FilledButton.tonalIcon(
+                  onPressed: followLink,
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: Text(openUrl),
+                ),
+              )
+            : null;
+
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            runningBadge,
+            if (start != null) start,
+            if (stop != null) stop,
+            if (open != null) open,
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Compares the commit each server reports with the checked-out local commit.
+class _RemoteCodeComparison extends StatelessWidget {
+  final SiteInfo site;
+  final List<SiteServerHealth> healths;
+
+  const _RemoteCodeComparison({required this.site, required this.healths});
+
+  @override
+  Widget build(BuildContext context) {
+    final repoStatus = site.repoStatus;
+    if (repoStatus == null || healths.isEmpty) return const SizedBox.shrink();
+
+    return FutureBuilder<RepoStatus>(
+      future: repoStatus,
+      builder: (context, snapshot) {
+        final local = snapshot.data?.shortCommit;
+        if (local == null) return const SizedBox.shrink();
+
+        return Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final entry in healths)
+                if (entry.health.revision.isNotEmpty)
+                  InfoBadge(
+                    icon: entry.health.revision == local
+                        ? Icons.check_circle_outline
+                        : Icons.compare_arrows,
+                    text: entry.health.revision == local
+                        ? 'Same code on ${entry.server}'
+                        : 'Different code on ${entry.server}',
+                    tooltip: [
+                      'Local commit: $local',
+                      'Remote revision: ${entry.health.revision}',
+                    ].join('\n'),
+                    background: entry.health.revision == local
+                        ? null
+                        : _warningColors(context).$1,
+                    foreground: entry.health.revision == local
+                        ? null
+                        : _warningColors(context).$2,
+                  ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _AdvisoryLine extends StatelessWidget {
   final SecurityAdvisory advisory;
 
@@ -765,6 +1106,58 @@ class _PackageLine extends StatelessWidget {
       );
 }
 
+class _AssetLine extends StatelessWidget {
+  final OutdatedAsset asset;
+
+  const _AssetLine({required this.asset});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 180,
+              child: Text(asset.name, style: const TextStyle(fontSize: 12)),
+            ),
+            Expanded(
+              child: Text(
+                '${asset.current} → ${asset.latest}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _RecipeLine extends StatelessWidget {
+  final OutdatedRecipe recipe;
+
+  const _RecipeLine({required this.recipe});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 180,
+              child: Text(recipe.package, style: const TextStyle(fontSize: 12)),
+            ),
+            Expanded(
+              child: Text(
+                recipe.status,
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 /// Badges shared by the collapsed row and the expanded details. [iconOnly]
 /// keeps the header to a single symbol; the expanded row shows the full text.
 List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
@@ -786,6 +1179,16 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
         dense: true,
         iconOnly: iconOnly,
       ),
+    if (check.symfonyLatest case final latest?)
+      if (check.symfony != null && latest != check.symfony)
+        InfoBadge(
+          icon: Icons.layers_outlined,
+          text: 'Symfony ${check.symfony} → $latest',
+          background: warning.$1,
+          foreground: warning.$2,
+          dense: true,
+          iconOnly: iconOnly,
+        ),
     if (check.hasComposer && check.directOutdated.isNotEmpty)
       InfoBadge(
         icon: Icons.update,
@@ -799,16 +1202,30 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
         dense: true,
         iconOnly: iconOnly,
       ),
-    if (check.symfonyLatest case final latest?)
-      if (check.symfony != null && latest != check.symfony)
-        InfoBadge(
-          icon: Icons.layers_outlined,
-          text: 'Symfony ${check.symfony} → $latest',
-          background: warning.$1,
-          foreground: warning.$2,
-          dense: true,
-          iconOnly: iconOnly,
-        ),
+    if (check.outdatedAssets.isNotEmpty)
+      InfoBadge(
+        icon: Icons.image_outlined,
+        text: countLabel(check.outdatedAssets.length, 'outdated asset'),
+        tooltip: check.outdatedAssets
+            .map((asset) => '${asset.name} ${asset.current} → ${asset.latest}')
+            .join('\n'),
+        background: warning.$1,
+        foreground: warning.$2,
+        dense: true,
+        iconOnly: iconOnly,
+      ),
+    if (check.outdatedRecipes.isNotEmpty)
+      InfoBadge(
+        icon: Icons.extension_outlined,
+        text: countLabel(check.outdatedRecipes.length, 'outdated recipe'),
+        tooltip: check.outdatedRecipes
+            .map((recipe) => '${recipe.package} (${recipe.status})')
+            .join('\n'),
+        background: warning.$1,
+        foreground: warning.$2,
+        dense: true,
+        iconOnly: iconOnly,
+      ),
     if (check.status == ProjectVersionStatus.noComposer)
       InfoBadge(
         icon: Icons.folder_off_outlined,
@@ -1014,6 +1431,23 @@ class _Versions extends StatelessWidget {
         live: info.sfVersion,
         local: local?.symfony,
       ),
+      if (info.projectId != null)
+        Builder(builder: (context) {
+          final warning = _warningColors(context);
+          final matches = info.projectId == site.projectId;
+          return InfoBadge(
+            icon: Icons.tag,
+            text: 'ID ${info.projectId}',
+            tooltip: [
+              'Project ID ${info.projectId} on the site',
+              'Project ID ${site.projectId} locally',
+              if (!matches)
+                'The site runs a different project than your local copy.',
+            ].join('\n'),
+            background: matches ? null : warning.$1,
+            foreground: matches ? null : warning.$2,
+          );
+        }),
       if (info.dbVersion != null)
         _VersionBadge(
           icon: Icons.storage,

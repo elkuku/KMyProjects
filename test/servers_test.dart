@@ -4,18 +4,18 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/main.dart';
-import 'package:kuku_project_checker/support/app_services.dart';
-import 'package:kuku_project_checker/support/preferences.dart';
-import 'package:kuku_project_checker/support/repo_status.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_health.dart';
-import 'package:kuku_project_checker/support/settings.dart';
-import 'package:kuku_project_checker/support/site.dart';
-import 'package:kuku_project_checker/support/site_creator.dart';
-import 'package:kuku_project_checker/support/site_info.dart';
-import 'package:kuku_project_checker/support/version_check.dart';
-import 'package:kuku_project_checker/widgets/site_card.dart';
+import 'package:kmy_projects/main.dart';
+import 'package:kmy_projects/support/app_services.dart';
+import 'package:kmy_projects/support/preferences.dart';
+import 'package:kmy_projects/support/repo_status.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_health.dart';
+import 'package:kmy_projects/support/settings.dart';
+import 'package:kmy_projects/support/site.dart';
+import 'package:kmy_projects/support/site_creator.dart';
+import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/support/version_check.dart';
+import 'package:kmy_projects/widgets/site_card.dart';
 
 import 'helpers.dart';
 
@@ -414,7 +414,7 @@ void main() {
           readLocal: (_) async => throw Exception('none'),
           openInTargets: const [],
           fetchServerHealth: (_) async => _healthy(),
-          checkVersions: (sites, server) async {
+          checkVersions: (sites, server, {onProjectChecked}) async {
             checked.add(sites.map((site) => site.name).toList());
             return VersionReport(
                 server: ServerVersion(host: server?.name ?? 'local'));

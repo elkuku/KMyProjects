@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/deployer.dart' show RunFunction;
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_actions.dart';
-import 'package:kuku_project_checker/widgets/server_action_dialog.dart';
+import 'package:kmy_projects/support/deployer.dart' show RunFunction;
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_actions.dart';
+import 'package:kmy_projects/widgets/server_action_dialog.dart';
 
 const vm =
     Server(name: 'Test VM', remote: 'vm', sshHost: 'localhost', sshPort: 2222);

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../support/server_health.dart' show SiteHealth;
-import 'site_card.dart' show ServerSiteStatus;
+import 'site_card.dart' show ServerSiteStatus, serverStatusBadges;
 import 'site_row_action.dart'
     show SiteActionBar, SiteActionPlace, SiteRowAction;
 
@@ -32,6 +32,31 @@ class ServerSiteCard extends StatefulWidget {
 class _ServerSiteCardState extends State<ServerSiteCard> {
   bool expanded = false;
 
+  Widget _title(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Wrap(
+      spacing: 6,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          widget.health.name,
+          style:
+              theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(
+          widget.health.domain,
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: colors.onSurfaceVariant),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -51,6 +76,7 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
         onTap: () => setState(() => expanded = !expanded),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 3, 4, 3),
@@ -65,25 +91,18 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 2,
                       children: [
-                        Text(
-                          widget.health.name,
-                          style: theme.textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          widget.health.domain,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: colors.onSurfaceVariant),
-                        ),
-                        if (!expanded) ...[
-                          const SizedBox(height: 2),
-                          ServerSiteStatus(
-                              health: widget.health, compact: true),
-                        ],
+                        _title(context),
+                        if (!expanded)
+                          ...serverStatusBadges(
+                            context,
+                            widget.health,
+                            compact: true,
+                          ),
                       ],
                     ),
                   ),

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/push_log.dart';
+import 'package:kmy_projects/support/push_log.dart';
 
 void main() {
   test('sorts the output of a push to a Plesk repository', () {

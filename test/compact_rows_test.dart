@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/server_health.dart';
-import 'package:kuku_project_checker/support/site_info.dart';
-import 'package:kuku_project_checker/support/version_check.dart';
-import 'package:kuku_project_checker/widgets/server_site_card.dart';
-import 'package:kuku_project_checker/widgets/site_card.dart';
-import 'package:kuku_project_checker/widgets/site_row_action.dart';
+import 'package:kmy_projects/support/server_health.dart';
+import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/support/version_check.dart';
+import 'package:kmy_projects/widgets/server_site_card.dart';
+import 'package:kmy_projects/widgets/site_card.dart';
+import 'package:kmy_projects/widgets/site_row_action.dart';
 
 void main() {
   testWidgets('project row keeps a compact header', (tester) async {
@@ -27,6 +27,8 @@ void main() {
       ),
     ));
 
+    expect(find.text('Shop'), findsOneWidget);
+    expect(find.text('https://shop.example.com'), findsNothing);
     expect(tester.getSize(find.byType(Card)).height, lessThan(70));
     final toggle = tester.widget<IconButton>(find.ancestor(
       of: find.byTooltip('Show details'),

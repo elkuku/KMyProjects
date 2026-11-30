@@ -1,13 +1,13 @@
 #!/bin/bash
 #
-# Adds KuKu Project Checker to the desktop's application menu, with its icon.
+# Adds KMyProjects to the desktop's application menu, with its icon.
 # Build the app first: flutter build linux --release
 #
 set -e
 
-APP_ID=org.elkuku.kuku_project_checker
+APP_ID=org.elkuku.kmy_projects
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BINARY="$DIR/build/linux/x64/release/bundle/kuku_project_checker"
+BINARY="$DIR/build/linux/x64/release/bundle/kmy_projects"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 
 if [ ! -x "$BINARY" ]; then
@@ -22,7 +22,7 @@ install -d "$DATA/applications"
 cat > "$DATA/applications/$APP_ID.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=KuKu Project Checker
+Name=KMyProjects
 GenericName=Project Checker
 Comment=Check the Symfony sites and their local git repositories
 Exec=$BINARY
@@ -38,4 +38,4 @@ command -v update-desktop-database >/dev/null && update-desktop-database "$DATA/
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "$DATA/icons/hicolor" 2>/dev/null || true
 
-echo "✅ Added \"KuKu Project Checker\" to the application menu."
+echo "✅ Added \"KMyProjects\" to the application menu."

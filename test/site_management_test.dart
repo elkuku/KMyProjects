@@ -3,15 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/main.dart';
-import 'package:kuku_project_checker/support/app_services.dart';
-import 'package:kuku_project_checker/support/github_repos.dart';
-import 'package:kuku_project_checker/support/local_versions.dart';
-import 'package:kuku_project_checker/support/repo_status.dart';
-import 'package:kuku_project_checker/support/settings.dart';
-import 'package:kuku_project_checker/support/site.dart';
-import 'package:kuku_project_checker/support/site_info.dart';
-import 'package:kuku_project_checker/widgets/site_dialog.dart';
+import 'package:kmy_projects/main.dart';
+import 'package:kmy_projects/support/app_services.dart';
+import 'package:kmy_projects/support/github_repos.dart';
+import 'package:kmy_projects/support/local_versions.dart';
+import 'package:kmy_projects/support/repo_status.dart';
+import 'package:kmy_projects/support/settings.dart';
+import 'package:kmy_projects/support/site.dart';
+import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/widgets/site_dialog.dart';
 
 import 'helpers.dart';
 

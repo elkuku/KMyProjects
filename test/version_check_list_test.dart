@@ -2,18 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/main.dart';
-import 'package:kuku_project_checker/screens/server_status_screen.dart';
-import 'package:kuku_project_checker/support/app_services.dart';
-import 'package:kuku_project_checker/support/preferences.dart';
-import 'package:kuku_project_checker/support/repo_status.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_health.dart';
-import 'package:kuku_project_checker/support/settings.dart';
-import 'package:kuku_project_checker/support/site.dart';
-import 'package:kuku_project_checker/support/site_info.dart';
-import 'package:kuku_project_checker/support/version_check.dart';
-import 'package:kuku_project_checker/widgets/version_summary_card.dart';
+import 'package:kmy_projects/main.dart';
+import 'package:kmy_projects/screens/server_status_screen.dart';
+import 'package:kmy_projects/support/app_services.dart';
+import 'package:kmy_projects/support/preferences.dart';
+import 'package:kmy_projects/support/repo_status.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_health.dart';
+import 'package:kmy_projects/support/settings.dart';
+import 'package:kmy_projects/support/site.dart';
+import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/support/version_check.dart';
+import 'package:kmy_projects/widgets/version_summary_card.dart';
 
 const plesk = Server(
   name: 'Plesk elkuku.dev',
@@ -28,7 +28,8 @@ final site = Site(
   repoPath: '~/repos/4e-website',
   githubRepo: 'https://github.com/elkuku/4e-website',
   targets: const [
-    SiteTarget(name: 'prod', url: 'https://4e.example.com', deployRemote: 'prod'),
+    SiteTarget(
+        name: 'prod', url: 'https://4e.example.com', deployRemote: 'prod'),
   ],
 );
 
@@ -37,7 +38,8 @@ final secondSite = Site(
   repoPath: '~/repos/KGPSDiary',
   githubRepo: 'https://github.com/elkuku/KGPSDiary',
   targets: const [
-    SiteTarget(name: 'prod', url: 'https://diary.example.com', deployRemote: 'prod'),
+    SiteTarget(
+        name: 'prod', url: 'https://diary.example.com', deployRemote: 'prod'),
   ],
 );
 
@@ -70,9 +72,7 @@ VersionReport report() => VersionReport(
                 latest: '8.2.0',
                 direct: true),
             OutdatedPackage(
-                name: 'twig/twig',
-                version: '3.30.0',
-                latest: '3.31.1'),
+                name: 'twig/twig', version: '3.30.0', latest: '3.31.1'),
           ],
           advisories: const [
             SecurityAdvisory(
@@ -80,6 +80,20 @@ VersionReport report() => VersionReport(
               id: 'CVE-2026-133745',
               title: 'Security bypass',
               affectedVersions: '>=8.0,<8.1.12',
+            ),
+          ],
+          outdatedAssets: const [
+            OutdatedAsset(
+              name: 'bootstrap',
+              current: '5.2.0',
+              latest: '5.3.0',
+              status: 'update-possible',
+            ),
+          ],
+          outdatedRecipes: const [
+            OutdatedRecipe(
+              package: 'symfony/framework-bundle',
+              status: 'update available',
             ),
           ],
         ),
@@ -168,11 +182,12 @@ Future<void> showApp(WidgetTester tester,
       settings: _Settings(),
       fetchInfo: (_) async =>
           const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
-      checkRepo: (_, __) async => const RepoStatus(branch: 'master', uncommitted: 0),
+      checkRepo: (_, __) async =>
+          const RepoStatus(branch: 'master', uncommitted: 0),
       readLocal: (_) async => throw Exception('none'),
       openInTargets: const [],
       fetchServerHealth: (_) async => sampleHealth(),
-      checkVersions: (_, __) => runCheck(),
+      checkVersions: (_, __, {onProjectChecked}) => runCheck(),
     ),
   ));
   if (settle) {
@@ -181,7 +196,7 @@ Future<void> showApp(WidgetTester tester,
 }
 
 Finder tooltipContaining(String text) => find.byWidgetPredicate(
-      (widget) => widget is Tooltip && (widget.message ?? '').contains(text));
+    (widget) => widget is Tooltip && (widget.message ?? '').contains(text));
 
 void main() {
   testWidgets('the check fills the left summary and the project rows',
@@ -204,7 +219,8 @@ void main() {
     );
     expect(find.text('URGENT: 2 issues'), findsOneWidget);
     // Plesk version comes from the status pane, not a second copy in the card.
-    expect(find.text('Product version: Plesk Obsidian 18.0.82.5'), findsOneWidget);
+    expect(
+        find.text('Product version: Plesk Obsidian 18.0.82.5'), findsOneWidget);
     // The version check's OS line was dropped to avoid repeating the status pane.
     expect(find.text('Debian GNU/Linux 13 (trixie)'), findsNothing);
     expect(find.text('PHP CLI'), findsOneWidget);
@@ -213,6 +229,12 @@ void main() {
     // until the row is expanded.
     expect(find.text('URGENT: 1 advisory'), findsNothing);
     expect(tooltipContaining('CVE-2026-133745'), findsOneWidget);
+    expect(tooltipContaining('bootstrap 5.2.0 → 5.3.0'), findsOneWidget);
+    expect(tooltipContaining('symfony/framework-bundle (update available)'),
+        findsOneWidget);
+    expect(find.textContaining('1 outdated asset'), findsOneWidget);
+    expect(find.textContaining('1 outdated recipe'), findsOneWidget);
+    expect(tooltipContaining('Symfony 8.1.11 → 8.2.0'), findsOneWidget);
     expect(find.byTooltip('No composer.lock'), findsOneWidget);
   });
 
@@ -246,6 +268,21 @@ void main() {
     // The indirect Twig update is hidden from the warning and its list.
     expect(find.textContaining('twig/twig'), findsNothing);
     expect(find.text('>=8.4'), findsOneWidget);
+
+    expect(find.text('1 outdated asset'), findsOneWidget);
+    expect(find.text('1 outdated recipe'), findsOneWidget);
+    expect(find.text('Outdated assets'), findsOneWidget);
+    expect(find.text('Outdated recipes'), findsOneWidget);
+
+    await tester.tap(find.text('Outdated assets'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('bootstrap'), findsOneWidget);
+    expect(find.textContaining('5.2.0 → 5.3.0'), findsOneWidget);
+
+    await tester.tap(find.text('Outdated recipes'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('symfony/framework-bundle'), findsWidgets);
+    expect(find.textContaining('update available'), findsOneWidget);
   });
 
   testWidgets('refresh reruns the checks and keeps the rows in place',
@@ -273,7 +310,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    expect(find.text('Checking the server and saved projects…'), findsOneWidget);
+    expect(
+        find.text('Checking the server and saved projects…'), findsOneWidget);
     expect(find.byTooltip('Checking versions and advisories…'), findsWidgets);
     expect(find.textContaining('Switching server…'), findsNothing);
     expect(find.textContaining('data…'), findsNothing);
@@ -295,7 +333,8 @@ void main() {
     await tester.tap(find.byTooltip('Refresh sites, server status and checks'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Version check failed: composer is not installed'),
+    expect(
+        find.textContaining('Version check failed: composer is not installed'),
         findsOneWidget);
     expect(find.text('URGENT: 2 issues'), findsOneWidget);
   });

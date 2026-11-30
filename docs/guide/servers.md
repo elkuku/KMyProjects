@@ -81,9 +81,10 @@ The status pane itself keeps only host-level information and actions. It never r
 command — every button sends a fixed argument list over SSH, shows the command, streams the output
 and shows the exit code. A non-zero exit is always visible.
 
-- **Server:** refresh the report. On a KMyServer you can also run a backup, send a test mail, or open
-  the add-site wizard already switched to **New on KMyServer** with this server selected. The Plesk
-  pane has no buttons: it shows the Plesk version, per-domain checks and recent panel log errors.
+- **Server:** the status pane itself has no refresh button; use the global **Refresh** button in
+  the top bar. On a KMyServer you can also run a backup, send a test mail, or open the add-site
+  wizard already switched to **New on KMyServer** with this server selected. The Plesk pane has no
+  buttons: it shows the Plesk version, per-domain checks and recent panel log errors.
 - **Each site:** the actions above, from the site's card in the project list. Plesk has none.
 
 **Remove site** first shows a dry run that changes nothing. To go on you must type the site name;
@@ -104,15 +105,19 @@ script to the host and changes nothing.
 
 For every saved project the app then runs `composer outdated --locked --format=json` and
 `composer audit --locked --format=json --ignore-unreachable` in its Composer folder. Composer exits 1
-when advisories exist; that is treated as a result, not a failed check. Compact badges in the row
-show urgent advisories, outdated packages, a newer Symfony version and failed checks. The
-outdated-package badge and its collapsed list count only direct dependencies; transitive updates are
-ignored there, while Symfony's newer version is still shown even when it is only transitive. Those
-badges stay in the row header. Expanding the row opens with the live version badges and action
-buttons, then the repository, PHP constraint and Symfony latest version, without repeating the
-header badges. The security advisories and outdated packages are collapsed sections: open either one
-to see every CVE ID, title and affected version, or the aligned package/version columns. Projects
-without `composer.lock`, and failed checks, stay visible with their reason.
+when advisories exist; that is treated as a result, not a failed check. When the project also has an
+`importmap.php`, the app runs the read-only `php bin/console importmap:outdated --format=json`. When
+Symfony Flex is in `composer.json`, it also runs
+`composer --no-interaction --no-ansi recipes --outdated`. Compact badges in the row show urgent
+advisories, outdated packages, outdated assets, outdated recipes, a newer Symfony version and failed
+checks. The outdated-package badge and its collapsed list count only direct dependencies; transitive
+updates are ignored there, while Symfony's newer version is still shown even when it is only
+transitive. Those badges stay in the row header. Expanding the row opens with the live version badges
+and action buttons, then the repository, PHP constraint and Symfony latest version, without repeating
+the header badges. The security advisories, outdated packages, outdated assets and outdated recipes
+are collapsed sections: open one to see every CVE ID, title and affected version, the aligned
+package/version columns, the asset’s current and latest version, or the recipe name and status.
+Projects without `composer.lock`, and failed checks, stay visible with their reason.
 
 Counts are written out properly — `1 advisory`, `2 advisories`, `1 problem`, `2 problems` — and
 panel log errors are collapsed to a count until you expand them. Only read commands are used:

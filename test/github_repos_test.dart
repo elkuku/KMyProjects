@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/github_repos.dart';
+import 'package:kmy_projects/support/github_repos.dart';
 
 void main() {
   const repos = [

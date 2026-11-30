@@ -7,6 +7,9 @@ import 'dart:io';
 class RepoStatus {
   final String branch;
 
+  /// The full hash of the checked-out commit; null when git could not read it.
+  final String? commit;
+
   /// Modified, added, deleted and untracked files.
   final int uncommitted;
 
@@ -25,11 +28,16 @@ class RepoStatus {
   const RepoStatus({
     required this.branch,
     required this.uncommitted,
+    this.commit,
     this.unpushed,
     this.deployRemote,
     this.deployUrl,
     this.undeployed,
   });
+
+  /// The first seven characters of [commit], the short form servers report.
+  String? get shortCommit =>
+      commit == null || commit!.length < 7 ? commit : commit!.substring(0, 7);
 
   /// Everything is committed, pushed and, if there is a deploy remote, deployed.
   bool get isClean =>
@@ -52,6 +60,7 @@ class RepoStatus {
       throw RepoStatusException('Not a git repository: $repoPath');
     }
 
+    final commit = await _git(path, ['rev-parse', 'HEAD']);
     final status = await _git(path, ['status', '--porcelain']) ?? '';
     final uncommitted =
         status.split('\n').where((line) => line.trim().isNotEmpty).length;
@@ -71,6 +80,7 @@ class RepoStatus {
 
     return RepoStatus(
       branch: branch,
+      commit: commit,
       uncommitted: uncommitted,
       unpushed: unpushed,
       deployRemote: chosen,

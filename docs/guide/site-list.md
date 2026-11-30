@@ -1,10 +1,11 @@
 # The site list
 
-Each project is one compact row with its name, its address, the buttons you need most and, when a
-server reports about it, its server badges. Versions and repository details are hidden until you
-click the row; a KMyServer's status always stays beside the list. With no server selected, the app
-does not request `/system/info/` at all: the row shows only git status and the versions read from
-the local repository.
+Each project is one compact row: the name sits beside the icon-only badges, and the buttons you
+need most follow. The site address is not shown in the list; it appears as a link in the expanded
+details. The details also show the project's public `owner/repo` ID. Versions and repository details
+are hidden until you click the row; a KMyServer's status always stays beside the list. With no
+server selected, the app does not request `/system/info/` at all: the row shows only git status and
+the versions read from the local repository.
 
 ![The site list](../screenshots/01_sites-dark.png){.theme-dark}
 ![The site list](../screenshots/01_sites-light.png){.theme-light}
@@ -67,23 +68,35 @@ pressed. Its result is part of this window, not a separate screen:
 - a summary card in the left pane shows the selected server's PHP CLI/FPM versions and apt update
   candidates; candidates from a `-security` origin are marked **URGENT**. Plesk version, OS and
   update count stay in the status panel there and are not repeated in the card;
-- each project row gets compact badges for advisories, outdated packages, a newer Symfony version and
-  failed checks. The outdated-package badge and list count only direct dependencies; transitive
-  updates are intentionally left out. The badges stay in the header and are not repeated in the
-  expanded details. The details open with the live version badges and their action buttons, followed
-  by the repository, PHP constraint and Symfony latest version. Security advisories and outdated
-  packages are collapsed sections; opening one shows every CVE ID, title and affected version, or the
-  aligned package/version columns. Nothing is truncated.
+- each project row gets compact badges for advisories, outdated packages, outdated assets, outdated
+  recipes, a newer Symfony version and failed checks. The outdated-package badge and list count only
+  direct dependencies; transitive updates are intentionally left out. The badges stay in the header
+  and are not repeated in the expanded details. The details open with the live version badges and
+  their action buttons, followed by the repository, PHP constraint and Symfony latest version.
+  Security advisories, outdated packages, outdated assets and outdated recipes are collapsed
+  sections; opening one shows every CVE ID, title and affected version, the aligned
+  package/version columns, the asset’s current and latest version, or the recipe name and status.
+  Nothing is truncated.
 
 Counts are singular or plural as appropriate (`1 advisory`, `2 advisories`). Projects without
 `composer.lock` and failed checks stay visible with their reason. The server summary is skipped when
-no health target is selected; local projects are still checked. Only the summary and rows still being
-refreshed show a spinner; the rest of the window stays usable. Nothing is installed, updated, pushed
-or committed, and no password is stored. See
+no health target is selected; local projects are still checked. Project checks run independently, so
+each row's spinner disappears as soon as that project is done; the summary waits for all of them.
+Nothing is installed, updated, pushed or committed, and no password is stored. See
 [Servers](./servers#version-and-security-check) for the server-side script.
 
 ![Version details in the list](../screenshots/13_version_check-dark.png){.theme-dark}
 ![Version details in the list](../screenshots/13_version_check-light.png){.theme-light}
+
+## Local dev server
+
+Symfony projects that ship the usual `bin/start` and `bin/stop` scripts get two buttons in their
+expanded details. The app reads the current state with `symfony server:status`, shows whether the
+project is running locally, and starts or stops it with the project's own script. Projects without
+those scripts only show the state, not the buttons.
+
+When a project is running locally, its collapsed row gets a small play badge. Clicking that badge
+opens the local site in the default browser.
 
 ## Repository status
 

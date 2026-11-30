@@ -1,11 +1,11 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
-  title: 'KuKu Project Checker',
+  title: 'KMyProjects',
   description: 'Keep an eye on your Symfony sites and their local git repositories',
-  base: '/KuKuProjectChecker/',
+  base: '/KMyProjects/',
 
-  head: [['link', { rel: 'icon', href: '/KuKuProjectChecker/logo.svg' }]],
+  head: [['link', { rel: 'icon', href: '/KMyProjects/logo.svg' }]],
 
   // The screenshot generator lives next to the images; it is not a page.
   srcExclude: ['screenshots/**'],
@@ -46,11 +46,11 @@ export default defineConfig({
     ],
 
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/elkuku/KuKuProjectChecker' },
+      { icon: 'github', link: 'https://github.com/elkuku/KMyProjects' },
     ],
 
     editLink: {
-      pattern: 'https://github.com/elkuku/KuKuProjectChecker/edit/master/docs/:path',
+      pattern: 'https://github.com/elkuku/KMyProjects/edit/master/docs/:path',
     },
 
     footer: {

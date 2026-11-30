@@ -1,6 +1,6 @@
 # Installation
 
-KuKu Project Checker is a Flutter desktop app for Linux.
+KMyProjects is a Flutter desktop app for Linux.
 
 ## Requirements
 
@@ -11,8 +11,8 @@ KuKu Project Checker is a Flutter desktop app for Linux.
 ## Build
 
 ```bash
-git clone https://github.com/elkuku/KuKuProjectChecker.git
-cd KuKuProjectChecker
+git clone https://github.com/elkuku/KMyProjects.git
+cd KMyProjects
 flutter build linux --release
 ```
 
@@ -44,5 +44,5 @@ versions, add a server with its base URL in **Servers…** and put a subdomain o
 one instance at a time: launching it again raises the existing window rather than opening a second
 one. A per-user socket lock is the fallback if the desktop's application bus is unavailable.
 
-Your sites are saved in `~/.local/share/org.elkuku.kuku_project_checker/settings.json`,
+Your sites are saved in `~/.local/share/org.elkuku.kmy_projects/settings.json`,
 the theme choice in `preferences.json` next to it.

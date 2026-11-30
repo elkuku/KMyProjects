@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/preferences.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/site.dart';
+import 'package:kmy_projects/support/preferences.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/site.dart';
 
 /// A complete project for tests written before the required identity fields.
 /// [incomplete] builds the old kind of record instead, so the compatibility and

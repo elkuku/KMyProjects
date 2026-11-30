@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/plural.dart';
+import 'package:kmy_projects/support/plural.dart';
 
 void main() {
   test('countLabel uses the singular only for one', () {

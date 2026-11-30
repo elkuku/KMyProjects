@@ -22,7 +22,7 @@ class SingleInstance {
     final base = (runtime != null && runtime.isNotEmpty)
         ? runtime
         : '${home ?? '.'}/.local/share';
-    return '$base/org.elkuku.kuku_project_checker/single-instance.sock';
+    return '$base/org.elkuku.kmy_projects/single-instance.sock';
   }
 
   /// Claims the lock, or returns null when another instance already holds it.

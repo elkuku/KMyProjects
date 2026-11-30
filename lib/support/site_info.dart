@@ -12,6 +12,9 @@ class SiteInfo {
   /// True if [name] was set in the settings (not taken from the URL).
   final bool hasName;
 
+  /// The public GitHub `owner/repo` id of the saved project.
+  String get projectId => site?.projectId ?? '';
+
   /// The required GitHub repository; empty for old incomplete records.
   final String githubRepo;
 
@@ -145,6 +148,9 @@ class SystemInfo {
   final String sfVersion;
   final String phpVersion;
 
+  /// A public project id, when the site exposes one (e.g. `owner/repo`).
+  final String? projectId;
+
   /// "mariadb", "mysql", "postgresql", ...; null if not exposed or unknown.
   final String? dbPlatform;
 
@@ -157,6 +163,7 @@ class SystemInfo {
   const SystemInfo({
     required this.sfVersion,
     required this.phpVersion,
+    this.projectId,
     this.dbPlatform,
     this.dbVersion,
     this.lastDeploy,
@@ -171,6 +178,7 @@ class SystemInfo {
         SystemInfo(
           sfVersion: sfVersion,
           phpVersion: phpVersion,
+          projectId: json['project_id'] is String ? json['project_id'] : null,
           dbPlatform:
               json['db_platform'] is String ? json['db_platform'] : null,
           dbVersion: json['db_version'] is String ? json['db_version'] : null,

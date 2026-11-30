@@ -30,13 +30,28 @@ class VersionSummaryCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.dns_outlined, size: 18, color: colors.onSurfaceVariant),
+                Icon(Icons.dns_outlined,
+                    size: 18, color: colors.onSurfaceVariant),
                 const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Version / security check',
-                    style: theme.textTheme.titleSmall,
-                    overflow: TextOverflow.ellipsis,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Version / security check',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      if (report != null && report.generatedAt != null)
+                        Text(
+                          report.generatedAt!
+                              .toLocal()
+                              .toString()
+                              .replaceFirst('T', ' ')
+                              .substring(0, 16),
+                          style: theme.textTheme.labelSmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                    ],
                   ),
                 ),
                 if (checking) ...[
@@ -47,21 +62,6 @@ class VersionSummaryCard extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ],
-                const Spacer(),
-                if (report != null && report.generatedAt != null)
-                  Flexible(
-                    child: Text(
-                      report.generatedAt!
-                          .toLocal()
-                          .toString()
-                          .replaceFirst('T', ' ')
-                          .substring(0, 16),
-                      style: theme.textTheme.labelSmall
-                          ?.copyWith(color: colors.onSurfaceVariant),
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.end,
-                    ),
-                  ),
               ],
             ),
             const SizedBox(height: 8),
@@ -77,6 +77,10 @@ class VersionSummaryCard extends StatelessWidget {
                   '${countLabel(report.projects.length, 'project')} checked',
                   '${advisoryCount(report.urgentAdvisories)} in '
                       '${countLabel(report.urgentProjects, 'project')}',
+                  if (report.outdatedAssetCount > 0)
+                    countLabel(report.outdatedAssetCount, 'outdated asset'),
+                  if (report.outdatedRecipeCount > 0)
+                    countLabel(report.outdatedRecipeCount, 'outdated recipe'),
                   if (report.server != null)
                     countLabel(report.urgentUpdates, 'server update'),
                 ].join(' · '),
@@ -140,7 +144,8 @@ class _Summary extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final foreground = urgent ? colors.onErrorContainer : colors.onPrimaryContainer;
+    final foreground =
+        urgent ? colors.onErrorContainer : colors.onPrimaryContainer;
 
     return Container(
       decoration: BoxDecoration(
@@ -160,10 +165,11 @@ class _Summary extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(headline,
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700, color: foreground)),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700, color: foreground)),
                 Text(detail,
-                    style: theme.textTheme.bodySmall?.copyWith(color: foreground)),
+                    style:
+                        theme.textTheme.bodySmall?.copyWith(color: foreground)),
               ],
             ),
           ),
@@ -254,8 +260,7 @@ class _PackageRow extends StatelessWidget {
                     fontWeight: warning ? FontWeight.w600 : null)),
           ),
           Expanded(
-            child: Text(versions,
-                style: monoTextStyle.copyWith(fontSize: 11)),
+            child: Text(versions, style: monoTextStyle.copyWith(fontSize: 11)),
           ),
         ],
       ),

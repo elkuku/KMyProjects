@@ -1,4 +1,4 @@
-package org.elkuku.kuku_project_checker
+package org.elkuku.kmy_projects
 
 import io.flutter.embedding.android.FlutterActivity
 

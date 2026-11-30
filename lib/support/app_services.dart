@@ -7,6 +7,7 @@ import 'package:http/io_client.dart';
 import '../widgets/site_dialog.dart' as site_dialog;
 import 'deployer.dart';
 import 'github_repos.dart';
+import 'local_server.dart';
 import 'local_versions.dart';
 import 'open_in.dart';
 import 'repo_changes.dart';
@@ -46,6 +47,12 @@ class AppServices {
   /// Runs the read-only version/security checks; tests replace this with sample data.
   final CheckVersions checkVersions;
 
+  /// Reads whether a local Symfony project's dev server is running.
+  final LocalServerStatusFunction localServerStatus;
+
+  /// Runs a project's fixed `bin/start` or `bin/stop` script.
+  final LocalServerActionFunction localServerAction;
+
   /// Runs a command (ssh, git, gh) and streams its output; used to create sites.
   final RunFunction run;
 
@@ -77,6 +84,8 @@ class AppServices {
     RollbackFunction? rollback,
     FetchServerHealth? fetchServerHealth,
     CheckVersions? checkVersions,
+    LocalServerStatusFunction? localServerStatus,
+    LocalServerActionFunction? localServerAction,
     RunFunction? run,
     Future<bool> Function(String path)? pathExists,
     List<(OpenInTarget, String)>? openInTargets,
@@ -95,6 +104,8 @@ class AppServices {
         rollback = rollback ?? Deployer().rollback,
         fetchServerHealth = fetchServerHealth ?? ServerApi().health,
         checkVersions = checkVersions ?? VersionCheckApi().checkAll,
+        localServerStatus = localServerStatus ?? LocalServer.status,
+        localServerAction = localServerAction ?? LocalServer.run,
         run = run ?? runCommand,
         pathExists = pathExists ??
             ((path) async =>

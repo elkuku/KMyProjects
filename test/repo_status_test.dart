@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/repo_status.dart';
-import 'package:kuku_project_checker/support/site.dart';
-import 'package:kuku_project_checker/widgets/repo_status_text.dart';
+import 'package:kmy_projects/support/repo_status.dart';
+import 'package:kmy_projects/support/site.dart';
+import 'package:kmy_projects/widgets/repo_status_text.dart';
 
 import 'helpers.dart';
 

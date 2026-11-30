@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/db_backup.dart';
-import 'package:kuku_project_checker/support/server.dart';
+import 'package:kmy_projects/support/db_backup.dart';
+import 'package:kmy_projects/support/server.dart';
 
 const vm = Server(
   name: 'Test VM',

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_actions.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_actions.dart';
 
 void main() {
   const vm = Server(

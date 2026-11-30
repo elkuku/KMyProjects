@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/site.dart';
-import 'package:kuku_project_checker/support/version_check.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/site.dart';
+import 'package:kmy_projects/support/version_check.dart';
 
 const plesk = Server(
   name: 'Plesk elkuku.dev',
@@ -257,6 +257,67 @@ void main() {
       expect(project.status, ProjectVersionStatus.composer);
       expect(project.error, isNull);
       expect(project.advisories.single.id, 'CVE-2026-133764');
+    });
+
+    test('checks outdated assets and recipes when the project uses them',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('version-check-extra-');
+      addTearDown(() => dir.delete(recursive: true));
+      await File('${dir.path}/composer.json').writeAsString(jsonEncode({
+        'require': {'php': '>=8.4', 'symfony/flex': '^2.0'},
+      }));
+      await File('${dir.path}/composer.lock').writeAsString(jsonEncode({
+        'packages': [
+          {'name': 'symfony/http-kernel', 'version': 'v8.1.11'},
+        ],
+      }));
+      await File('${dir.path}/importmap.php').writeAsString('');
+
+      final calls = <String>[];
+      final api = VersionCheckApi(
+        run: (executable, arguments, onOutput, {workingDirectory}) async {
+          calls.add('$executable ${arguments.join(' ')} @ $workingDirectory');
+          if (executable == 'php') {
+            onOutput(jsonEncode([
+              {
+                'name': 'bootstrap',
+                'current': '5.2.0',
+                'latest': '5.3.0',
+                'latest-status': 'update-possible',
+              }
+            ]));
+            return 1;
+          }
+          if (arguments.contains('recipes')) {
+            onOutput(' * symfony/framework-bundle (update available)');
+            return 1;
+          }
+          if (arguments.contains('outdated')) {
+            onOutput(jsonEncode(outdatedJson));
+          } else {
+            onOutput(jsonEncode(auditJson));
+          }
+          return 0;
+        },
+      );
+
+      final project = await api.checkProject(siteAt(dir.path));
+
+      expect(
+          calls,
+          contains(
+              'php bin/console importmap:outdated --format=json @ ${dir.path}'));
+      expect(
+          calls,
+          contains(
+              'composer --no-interaction --no-ansi recipes --outdated @ ${dir.path}'));
+      expect(project.outdatedAssets.single.name, 'bootstrap');
+      expect(project.outdatedAssets.single.current, '5.2.0');
+      expect(project.outdatedAssets.single.latest, '5.3.0');
+      expect(project.outdatedAssets.single.status, 'update-possible');
+      expect(
+          project.outdatedRecipes.single.package, 'symfony/framework-bundle');
+      expect(project.outdatedRecipes.single.status, 'update available');
     });
 
     test('marks a project without composer.lock, not an error', () async {

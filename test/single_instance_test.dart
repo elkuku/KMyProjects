@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:kuku_project_checker/support/single_instance.dart';
+import 'package:kmy_projects/support/single_instance.dart';
 
 void main() {
   late Directory dir;
@@ -10,7 +10,7 @@ void main() {
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('single-instance-test-');
-    socket = '${dir.path}/kuku-project-checker.sock';
+    socket = '${dir.path}/kmy-projects.sock';
   });
 
   tearDown(() async {

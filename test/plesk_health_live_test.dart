@@ -10,8 +10,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kuku_project_checker/support/server.dart';
-import 'package:kuku_project_checker/support/server_api.dart';
+import 'package:kmy_projects/support/server.dart';
+import 'package:kmy_projects/support/server_api.dart';
 
 void main() {
   final target = Platform.environment['KUKU_PLESK_SSH'];
