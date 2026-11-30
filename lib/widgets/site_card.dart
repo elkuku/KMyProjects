@@ -914,7 +914,7 @@ class _LocalServerControlsState extends State<_LocalServerControls> {
             foreground: colors.onErrorContainer,
           );
         }
-        if (!snapshot.hasData) return const _VersionSpinner();
+        if (!snapshot.hasData) return const SizedBox.shrink();
 
         final status = snapshot.data!;
         final warning = _warningColors(context);
