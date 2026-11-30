@@ -381,9 +381,21 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // The server's site status reached the site card, not just the status pane.
+    // The server's site status reached the site card as icons; the labels wait
+    // for the expanded row.
+    expect(find.text('offline'), findsNothing);
+    expect(find.text('deploy failed'), findsNothing);
+    expect(find.byIcon(Icons.public), findsWidgets);
+    expect(
+        find.byWidgetPredicate((widget) =>
+            widget is Tooltip &&
+            (widget.message ?? '').contains(
+                'starter.localhost: not reachable (HTTP 0)')),
+        findsOneWidget);
+    await tester.tap(find.byTooltip('Show details').last);
+    await tester.pumpAndSettle();
     expect(find.text('offline'), findsOneWidget);
-    expect(find.text('failed'), findsOneWidget);
+    expect(find.text('deploy failed'), findsOneWidget);
     expect(find.text('2 CRITICAL'), findsOneWidget);
 
     final panel = find.byWidgetPredicate((w) => w is ServerStatusPanel);

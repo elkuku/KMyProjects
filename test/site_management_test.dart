@@ -154,6 +154,12 @@ void main() {
     final old = legacySite(url: 'https://shop.example.com', incomplete: true);
     await showApp(tester, [old]);
 
+    expect(find.textContaining('Incomplete: display name'), findsNothing);
+    expect(
+        find.byTooltip(
+            'Edit the project to add display name, local repository, GitHub repository'),
+        findsOneWidget);
+    await expandRow(tester, 'shop.example.com');
     expect(find.textContaining('Incomplete: display name'), findsOneWidget);
     await tapRowButton(tester, 'shop.example.com', 'Edit…');
 

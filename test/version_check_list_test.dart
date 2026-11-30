@@ -180,6 +180,9 @@ Future<void> showApp(WidgetTester tester,
   }
 }
 
+Finder tooltipContaining(String text) => find.byWidgetPredicate(
+      (widget) => widget is Tooltip && (widget.message ?? '').contains(text));
+
 void main() {
   testWidgets('the check fills the left summary and the project rows',
       (tester) async {
@@ -206,18 +209,21 @@ void main() {
     expect(find.text('Debian GNU/Linux 13 (trixie)'), findsNothing);
     expect(find.text('PHP CLI'), findsOneWidget);
     expect(find.text('URGENT: 1 security update'), findsOneWidget);
-    expect(find.text('URGENT: 1 advisory'), findsOneWidget);
-    expect(find.text('No composer.lock'), findsOneWidget);
+    // Collapsed project badges are icons only; their text lives in the tooltip
+    // until the row is expanded.
+    expect(find.text('URGENT: 1 advisory'), findsNothing);
+    expect(tooltipContaining('CVE-2026-133745'), findsOneWidget);
+    expect(find.byTooltip('No composer.lock'), findsOneWidget);
   });
 
-  testWidgets('the expanded row has every detail without repeating badges',
+  testWidgets('the expanded row shows full badge labels with every detail',
       (tester) async {
     await showApp(tester);
 
     await tester.tap(find.byTooltip('Show details').first);
     await tester.pumpAndSettle();
 
-    // Counts and Symfony versions stay once, in the row header above the details.
+    // Counts and Symfony versions appear once, as full badges in the details.
     expect(find.text('URGENT: 1 advisory'), findsOneWidget);
     expect(find.text('1 outdated package'), findsOneWidget);
     expect(find.text('Symfony 8.1.11 → 8.2.0'), findsOneWidget);
@@ -254,7 +260,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(checked, 2);
-    expect(find.text('URGENT: 1 advisory'), findsOneWidget);
+    expect(tooltipContaining('CVE-2026-133745'), findsOneWidget);
   });
 
   testWidgets('a pending check only spins in the summary and affected rows',

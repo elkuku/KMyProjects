@@ -57,6 +57,14 @@ class SiteInfo {
   /// this row shows the small spinner; the rest of the list stays usable.
   bool versionChecking = false;
 
+  /// Whether this project has an environment on the selected server. null in
+  /// "Each site's own deploy remote" mode, where no server is singled out.
+  final bool? onSelectedServer;
+
+  /// When the futures behind this row were created. Switching servers reuses a row
+  /// for a few minutes instead of repeating its reads; Refresh always rebuilds it.
+  final DateTime loadedAt;
+
   /// Every asynchronous read behind this row. The main page waits for these when it
   /// shows a loading overlay after switching servers.
   List<Future> get loading => [
@@ -84,7 +92,9 @@ class SiteInfo {
     this.targets = const [],
     this.site,
     this.versionCheck,
-  });
+    this.onSelectedServer,
+    DateTime? loadedAt,
+  }) : loadedAt = loadedAt ?? DateTime.now();
 
   /// The target for [server] (a [Server.name]), or null if this project has none there.
   SiteTarget? targetFor(String server) {

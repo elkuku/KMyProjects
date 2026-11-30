@@ -1,0 +1,206 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kuku_project_checker/support/server_health.dart';
+import 'package:kuku_project_checker/support/site_info.dart';
+import 'package:kuku_project_checker/support/version_check.dart';
+import 'package:kuku_project_checker/widgets/server_site_card.dart';
+import 'package:kuku_project_checker/widgets/site_card.dart';
+import 'package:kuku_project_checker/widgets/site_row_action.dart';
+
+void main() {
+  testWidgets('project row keeps a compact header', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 400,
+                child: SiteCard(
+                  site: SiteInfo(url: 'https://shop.example.com', name: 'Shop'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+
+    expect(tester.getSize(find.byType(Card)).height, lessThan(70));
+    final toggle = tester.widget<IconButton>(find.ancestor(
+      of: find.byTooltip('Show details'),
+      matching: find.byType(IconButton),
+    ));
+    expect(toggle.constraints?.minHeight, 28);
+  });
+
+  testWidgets('project badges are icons until the row is expanded',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 400,
+                child: SiteCard(
+                  site: SiteInfo(
+                    url: 'https://shop.example.com',
+                    name: 'Shop',
+                    versionCheck: const ProjectVersion(
+                      name: 'Shop',
+                      repoPath: '/home/elkuku/repos/shop',
+                      status: ProjectVersionStatus.noComposer,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.text('No composer.lock'), findsNothing);
+    expect(find.byTooltip('No composer.lock'), findsOneWidget);
+    final collapsed = tester.widget<InfoBadge>(
+      find.ancestor(
+        of: find.byIcon(Icons.folder_off_outlined),
+        matching: find.byType(InfoBadge),
+      ),
+    );
+    expect(collapsed.iconOnly, isTrue);
+    expect(tester.getSize(find.byType(Card)).height, lessThan(80));
+
+    await tester.tap(find.byTooltip('Show details'));
+    await tester.pumpAndSettle();
+    expect(find.text('No composer.lock'), findsOneWidget);
+    expect(find.byTooltip('No composer.lock'), findsNothing);
+    final expanded = tester.widget<InfoBadge>(
+      find.ancestor(
+        of: find.text('No composer.lock'),
+        matching: find.byType(InfoBadge),
+      ),
+    );
+    expect(expanded.iconOnly, isFalse);
+  });
+
+  testWidgets('all collapsed icons stay on one row', (tester) async {
+    const health = SiteHealth(
+      name: 'shop',
+      domain: 'shop.example.com',
+      http: 200,
+      certificateDays: null,
+      issuer: '',
+      release: '',
+      revision: '',
+      deploy: DeployHealth(state: 'ok', when: ''),
+      critical24h: 1,
+      lastCritical: 'Cache miss',
+      problems: [],
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 420,
+            child: SiteCard(
+              site: SiteInfo(
+                url: 'https://shop.example.com',
+                name: 'Shop',
+                versionCheck: const ProjectVersion(
+                  name: 'Shop',
+                  repoPath: '/home/elkuku/repos/shop',
+                  symfony: '8.0.0',
+                  advisories: [
+                    SecurityAdvisory(
+                        package: 'symfony/http-kernel', id: 'CVE-1'),
+                  ],
+                  outdated: [
+                    OutdatedPackage(
+                        name: 'symfony/http-kernel',
+                        version: '8.0.0',
+                        latest: '8.1.12',
+                        direct: true),
+                    OutdatedPackage(
+                        name: 'twig/twig',
+                        version: '3',
+                        latest: '4',
+                        direct: true),
+                  ],
+                ),
+              ),
+              serverHealths: const [
+                SiteServerHealth(server: 'Test VM', health: health),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    final badges = find.byType(InfoBadge);
+    expect(badges, findsNWidgets(6));
+    final top = tester.getTopLeft(badges.first).dy;
+    for (var i = 0; i < 6; i++) {
+      expect(tester.getTopLeft(badges.at(i)).dy, closeTo(top, 0.5));
+    }
+    expect(tester.getSize(find.byType(Card)).height, lessThan(90));
+  });
+
+  testWidgets('server-only row uses the same compact controls', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ServerSiteCard(
+          serverName: 'Test VM',
+          health: const SiteHealth(
+            name: 'shop',
+            domain: 'shop.example.com',
+            http: 200,
+            certificateDays: null,
+            issuer: '',
+            release: '',
+            revision: '',
+            deploy: DeployHealth(state: 'ok', when: ''),
+            critical24h: 0,
+            lastCritical: null,
+            problems: [],
+          ),
+          actions: const [
+            SiteRowAction(Icons.article_outlined, 'Log', null),
+          ],
+        ),
+      ),
+    ));
+
+    final buttons = tester.widgetList<IconButton>(find.byType(IconButton));
+    for (final button in buttons) {
+      expect(button.constraints?.minHeight, 28);
+    }
+
+    expect(find.text('HTTP 200'), findsNothing);
+    expect(find.text('deploy ok'), findsNothing);
+    final collapsed = tester.widget<InfoBadge>(
+      find.ancestor(
+        of: find.byIcon(Icons.public),
+        matching: find.byType(InfoBadge),
+      ),
+    );
+    expect(collapsed.iconOnly, isTrue);
+
+    await tester.tap(find.byTooltip('Show details'));
+    await tester.pumpAndSettle();
+    expect(find.text('HTTP 200'), findsOneWidget);
+    expect(find.text('deploy ok'), findsOneWidget);
+    final expanded = tester.widget<InfoBadge>(
+      find.ancestor(
+        of: find.text('HTTP 200'),
+        matching: find.byType(InfoBadge),
+      ),
+    );
+    expect(expanded.iconOnly, isFalse);
+  });
+}

@@ -14,6 +14,8 @@ import 'package:kuku_project_checker/support/settings.dart';
 import 'package:kuku_project_checker/support/site.dart';
 import 'package:kuku_project_checker/support/site_creator.dart';
 import 'package:kuku_project_checker/support/site_info.dart';
+import 'package:kuku_project_checker/support/version_check.dart';
+import 'package:kuku_project_checker/widgets/site_card.dart';
 
 import 'helpers.dart';
 
@@ -315,6 +317,130 @@ void main() {
       await tester.pumpAndSettle();
       expect(checked.last, SiteTarget.autoDeploy);
       expect(preferences.active, '');
+    });
+
+    testWidgets(
+        'projects outside the selected server are dimmed with a clear deploy action',
+        (tester) async {
+      await tester.pumpWidget(MyApp(
+        preferences: _Memory([_vm], 'Test VM'),
+        services: AppServices(
+          settings: _Sites([
+            legacySite(
+              name: 'Shop',
+              url: 'https://shop.vm.localhost:8443',
+              repoPath: '/repo-shop',
+              server: 'Test VM',
+            ),
+            legacySite(
+              name: 'Local',
+              url: 'https://local.example.com',
+              repoPath: '/repo-local',
+            ),
+          ]),
+          fetchInfo: (_) async =>
+              const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+          checkRepo: (_, __) async =>
+              const RepoStatus(branch: 'master', uncommitted: 0),
+          readLocal: (_) async => throw Exception('none'),
+          openInTargets: const [],
+          fetchServerHealth: (_) async => _healthy(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final cards = tester.widgetList<SiteCard>(find.byType(SiteCard));
+      expect(cards.where((card) => card.site.onSelectedServer == true),
+          hasLength(1));
+      expect(cards.where((card) => card.site.onSelectedServer == false),
+          hasLength(1));
+      expect(
+        tester
+            .widgetList<Opacity>(find.byType(Opacity))
+            .any((opacity) => opacity.opacity == 0.55),
+        isTrue,
+      );
+
+      final tooltip = find.byTooltip('Deploy this project to Test VM…');
+      expect(tooltip, findsOneWidget);
+      final button = tester.widget<IconButton>(find.descendant(
+        of: tooltip,
+        matching: find.byType(IconButton),
+      ));
+      final colors =
+          Theme.of(tester.element(find.byType(SiteCard).first)).colorScheme;
+      expect((button.icon as Icon).color, colors.primary);
+    });
+
+    testWidgets('a switch reuses cached project responses and refreshes fully',
+        (tester) async {
+      final checked = <List<String>>[];
+      final repos = <(String, String)>[];
+      final both = Site(
+        name: 'Both',
+        repoPath: '/repo-both',
+        githubRepo: 'https://github.com/example/both',
+        targets: [
+          const SiteTarget(
+              name: 'vm',
+              server: 'Test VM',
+              url: 'https://both.vm.localhost:8443',
+              deployRemote: 'vm'),
+          const SiteTarget(
+              name: 'plesk',
+              server: 'Plesk',
+              url: 'https://both.example.com',
+              deployRemote: 'elkuku.dev'),
+        ],
+      );
+      final vmOnly = legacySite(
+        name: 'VM only',
+        url: 'https://only.vm.localhost:8443',
+        repoPath: '/repo-only',
+        server: 'Test VM',
+      );
+
+      await tester.pumpWidget(MyApp(
+        preferences: _Memory([_vm, _healthPlesk], 'Test VM'),
+        autoVersionCheck: true,
+        services: AppServices(
+          settings: _Sites([both, vmOnly]),
+          fetchInfo: (_) async =>
+              const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+          checkRepo: (path, remote) async {
+            repos.add((path, remote));
+            return const RepoStatus(branch: 'master', uncommitted: 0);
+          },
+          readLocal: (_) async => throw Exception('none'),
+          openInTargets: const [],
+          fetchServerHealth: (_) async => _healthy(),
+          checkVersions: (sites, server) async {
+            checked.add(sites.map((site) => site.name).toList());
+            return VersionReport(
+                server: ServerVersion(host: server?.name ?? 'local'));
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(checked.last, ['Both', 'VM only']);
+      final reposAfterStartup = repos.length;
+
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plesk  (remote elkuku.dev)'));
+      await tester.pumpAndSettle();
+
+      // The project report is still fresh, so only the Plesk server half is read.
+      // Only the project deployed there gets a new repository status.
+      expect(checked.last, isEmpty);
+      expect(repos.length, reposAfterStartup + 1);
+      expect(repos.last, ('/repo-both', 'elkuku.dev'));
+
+      await tester
+          .tap(find.byTooltip('Refresh sites, server status and checks'));
+      await tester.pumpAndSettle();
+      expect(checked.last, ['Both', 'VM only']);
     });
 
     testWidgets('switching shows a scoped spinner until the new data arrives',

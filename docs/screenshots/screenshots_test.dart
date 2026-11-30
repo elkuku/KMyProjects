@@ -529,6 +529,7 @@ void main() {
       services: sampleServices(fetchServerHealth: fetch),
       // The startup check has already filled the rows with these results.
       initialVersionReport: sampleVersionReport,
+      buildStamp: '2026-11-30 12:00',
     ));
     await tester.pumpAndSettle();
   }

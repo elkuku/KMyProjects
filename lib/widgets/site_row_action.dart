@@ -19,6 +19,9 @@ class SiteRowAction {
   /// Uses a filled style for the main action of a group.
   final bool filled;
 
+  /// Uses the strongest call-to-action style, for "Deploy to this server".
+  final bool prominent;
+
   /// Uses the error colour for destructive actions.
   final bool danger;
 
@@ -28,6 +31,7 @@ class SiteRowAction {
     this.onPressed, {
     this.place = SiteActionPlace.header,
     this.filled = false,
+    this.prominent = false,
     this.danger = false,
   });
 
@@ -60,7 +64,7 @@ class SiteActionBar extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final foreground = action.danger
         ? colors.error
-        : action.filled
+        : action.filled || action.prominent
             ? colors.primary
             : null;
 
@@ -68,10 +72,10 @@ class SiteActionBar extends StatelessWidget {
       return Tooltip(
         message: action.tooltip,
         child: IconButton(
-          icon: Icon(action.icon, size: 19, color: foreground),
+          icon: Icon(action.icon, size: 17, color: foreground),
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.all(6),
-          constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          padding: const EdgeInsets.all(4),
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
           onPressed: action.onPressed,
         ),
       );
@@ -84,14 +88,20 @@ class SiteActionBar extends StatelessWidget {
           const EdgeInsets.symmetric(horizontal: 10, vertical: 2)),
     );
 
-    final button = switch ((action.danger, action.filled)) {
-      (true, _) => OutlinedButton.icon(
+    final button = switch ((action.danger, action.prominent, action.filled)) {
+      (true, _, _) => OutlinedButton.icon(
           style: style,
           icon: Icon(action.icon, size: 17, color: colors.error),
           label: label,
           onPressed: action.onPressed,
         ),
-      (_, true) => FilledButton.tonalIcon(
+      (_, true, _) => FilledButton.icon(
+          style: style,
+          icon: Icon(action.icon, size: 17),
+          label: label,
+          onPressed: action.onPressed,
+        ),
+      (_, _, true) => FilledButton.tonalIcon(
           style: style,
           icon: Icon(action.icon, size: 17),
           label: label,

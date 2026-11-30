@@ -19,8 +19,12 @@ startup. The results are badges and full details in the project list, with a ser
 ## Quick start
 
 ```bash
-flutter build linux --release
+flutter build linux --release \
+  --dart-define=KUKU_BUILT_AT="$(date '+%Y-%m-%d %H:%M')"
 linux/packaging/install-desktop-entry.sh
 ```
+
+The header shows the `pubspec.yaml` version and its build time. Without `KUKU_BUILT_AT`, the
+app falls back to the executable's modification time.
 
 Made with Dart and Flutter.

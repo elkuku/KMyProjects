@@ -6,7 +6,11 @@ import '../support/repo_status.dart';
 import '../support/server_health.dart' show SiteHealth;
 import '../support/site_info.dart';
 import '../support/version_check.dart'
-    show OutdatedPackage, ProjectVersion, ProjectVersionStatus, SecurityAdvisory;
+    show
+        OutdatedPackage,
+        ProjectVersion,
+        ProjectVersionStatus,
+        SecurityAdvisory;
 import 'repo_status_text.dart';
 import 'site_row_action.dart'
     show SiteActionBar, SiteActionPlace, SiteRowAction;
@@ -66,82 +70,80 @@ class _SiteCardState extends State<SiteCard> {
         .where((action) => action.place == SiteActionPlace.header)
         .toList();
 
-    return Card(
-      margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        // Clicking the row shows its details; changes and deploy stay buttons.
-        onTap: () => setState(() => expanded = !expanded),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                  widget.dragHandle == null ? 10 : 2, 5, 4, 5),
-              child: Row(
-                children: [
-                  if (widget.dragHandle != null) ...[
-                    widget.dragHandle!,
-                    const SizedBox(width: 4),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _title(context),
-                        if (!widget.site.isComplete) ...[
-                          const SizedBox(height: 4),
-                          _IncompleteBanner(
-                            fields: widget.site.site?.missingRequiredFields ??
-                                const ['required fields'],
-                          ),
+    // A project without an environment on the selected server is still useful,
+    // but visibly in the background. "Deploy to this server" stays fully opaque.
+    return Opacity(
+      opacity: widget.site.onSelectedServer == false ? 0.55 : 1,
+      child: Card(
+        margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          // Clicking the row shows its details; changes and deploy stay buttons.
+          onTap: () => setState(() => expanded = !expanded),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                    widget.dragHandle == null ? 10 : 2, 3, 4, 3),
+                child: Row(
+                  children: [
+                    if (widget.dragHandle != null) ...[
+                      widget.dragHandle!,
+                      const SizedBox(width: 4),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _title(context),
+                          // The header is icons only, on one horizontal line.
+                          // Expanding moves the labelled reports into the details.
+                          if (!expanded) ...[
+                            const SizedBox(height: 2),
+                            _HeaderBadges(
+                              site: widget.site,
+                              healths: widget.serverHealths,
+                            ),
+                          ],
                         ],
-                        if (widget.serverHealths.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          _serverStatuses(context),
-                        ],
-                        if (widget.site.versionChecking) ...[
-                          const SizedBox(height: 4),
-                          const Tooltip(
-                            message: 'Checking versions and advisories…',
-                            child: _VersionSpinner(),
-                          ),
-                        ] else if (widget.site.versionCheck case final check?) ...[
-                          const SizedBox(height: 4),
-                          _VersionCheckBadges(check: check),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  SiteActionBar(actions: header, compact: true),
-                  if (widget.site.repoStatus != null) ...[
-                    const SizedBox(width: 4),
-                    _Actions(
-                      status: widget.site.repoStatus!,
-                      onShowChanges: widget.onTap,
-                      onDeploy: widget.onDeploy,
-                      compact: true,
+                    const SizedBox(width: 8),
+                    SiteActionBar(actions: header, compact: true),
+                    if (widget.site.repoStatus != null) ...[
+                      const SizedBox(width: 4),
+                      _Actions(
+                        status: widget.site.repoStatus!,
+                        onShowChanges: widget.onTap,
+                        onDeploy: widget.onDeploy,
+                        compact: true,
+                      ),
+                    ],
+                    const SizedBox(width: 2),
+                    IconButton(
+                      tooltip: expanded ? 'Hide details' : 'Show details',
+                      icon: Icon(
+                          expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 18),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                          minWidth: 28, minHeight: 28, maxHeight: 28),
+                      onPressed: () => setState(() => expanded = !expanded),
                     ),
+                    if (widget.openInMenu != null) widget.openInMenu!,
                   ],
-                  const SizedBox(width: 2),
-                  IconButton(
-                    tooltip: expanded ? 'Hide details' : 'Show details',
-                    icon:
-                        Icon(expanded ? Icons.expand_less : Icons.expand_more),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => expanded = !expanded),
-                  ),
-                  if (widget.openInMenu != null) widget.openInMenu!,
-                ],
+                ),
               ),
-            ),
-            if (expanded) ...[
-              const Divider(height: 1),
-              _details(context),
+              if (expanded) ...[
+                const Divider(height: 1),
+                _details(context),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -176,9 +178,9 @@ class _SiteCardState extends State<SiteCard> {
       );
 
   /// The server name is a small label in front of its badges, so the same site
-  /// on two servers can be told apart. These badges stay in the header even when
-  /// the row is expanded; the details do not repeat them.
-  Widget _serverStatuses(BuildContext context) {
+  /// on two servers can be told apart. Collapsed rows show icons here; expanded
+  /// rows show the labelled badges in the details instead.
+  Widget _serverStatuses(BuildContext context, {required bool iconOnly}) {
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,7 +192,7 @@ class _SiteCardState extends State<SiteCard> {
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
-          ServerSiteStatus(health: entry.health, compact: true),
+          ServerSiteStatus(health: entry.health, compact: iconOnly),
         ],
       ],
     );
@@ -206,8 +208,19 @@ class _SiteCardState extends State<SiteCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // The live version badges and the detail actions lead the pane; the
-          // security report below is deliberately collapsed until asked for.
+          // Collapsed badges are icons only; their full labels and the server
+          // reports live here. Security lists stay collapsed until asked for.
+          if (!widget.site.isComplete) ...[
+            _IncompleteBanner(
+              fields: widget.site.site?.missingRequiredFields ??
+                  const ['required fields'],
+            ),
+            const SizedBox(height: 8),
+          ],
+          if (widget.serverHealths.isNotEmpty) ...[
+            _serverStatuses(context, iconOnly: false),
+            const SizedBox(height: 8),
+          ],
           _Versions(site: widget.site),
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -233,6 +246,69 @@ class _SiteCardState extends State<SiteCard> {
   }
 }
 
+/// The badges a server report contributes. Shared by the expanded status block and
+/// the collapsed header, where they join the version icons on one line.
+List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
+    {required bool compact}) {
+  final colors = Theme.of(context).colorScheme;
+  final error = (colors.errorContainer, colors.onErrorContainer);
+  final warning = _warningColors(context);
+
+  final httpOk = health.http >= 200 && health.http < 400;
+  final deploy = health.deploy;
+  final deployColors = switch (deploy.state) {
+    'ok' => null,
+    'failed' => error,
+    'running' => warning,
+    _ => warning,
+  };
+
+  return [
+    InfoBadge(
+      icon: Icons.public,
+      text: health.http == 0 ? 'offline' : 'HTTP ${health.http}',
+      tooltip: [
+        '${health.domain}: ${httpOk ? 'HTTP ${health.http}' : 'not reachable (HTTP ${health.http})'}',
+        if (health.certificateDays != null)
+          'Certificate: ${health.certificateDays}d (${health.issuer})',
+        if (health.problems.isNotEmpty)
+          'Problems: ${health.problems.join('; ')}',
+      ].join('\n'),
+      background: httpOk ? null : error.$1,
+      foreground: httpOk ? null : error.$2,
+      dense: compact,
+      iconOnly: compact,
+    ),
+    InfoBadge(
+      icon: Icons.rocket_launch_outlined,
+      text: compact ? deploy.state : 'deploy ${deploy.state}',
+      tooltip: [
+        'Last deploy on the server: ${deploy.state}',
+        if (deploy.when.isNotEmpty) 'When: ${deploy.when}',
+        if (health.release.isNotEmpty)
+          'Release ${health.release}${health.revision.isEmpty ? '' : ' (${health.revision})'}',
+      ].join('\n'),
+      background: deployColors?.$1,
+      foreground: deployColors?.$2,
+      dense: compact,
+      iconOnly: compact,
+    ),
+    if (health.critical24h > 0)
+      InfoBadge(
+        icon: Icons.error_outline,
+        text: '${health.critical24h} CRITICAL',
+        tooltip: [
+          '${health.critical24h} CRITICAL errors in the last 24 h',
+          if (health.lastCritical != null) 'Last: ${health.lastCritical}',
+        ].join('\n'),
+        background: error.$1,
+        foreground: error.$2,
+        dense: compact,
+        iconOnly: compact,
+      ),
+  ];
+}
+
 /// What the selected KMyServer reports about a site: HTTP, last deploy and recent CRITICALs.
 /// The site's own /system/info/ stays in [_Versions]; this is the server-side view of it.
 class ServerSiteStatus extends StatelessWidget {
@@ -245,66 +321,11 @@ class ServerSiteStatus extends StatelessWidget {
       {super.key, required this.health, this.compact = false});
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final error = (colors.errorContainer, colors.onErrorContainer);
-    final warning = _warningColors(context);
-
-    final httpOk = health.http >= 200 && health.http < 400;
-    final deploy = health.deploy;
-    final deployColors = switch (deploy.state) {
-      'ok' => null,
-      'failed' => error,
-      'running' => warning,
-      _ => warning,
-    };
-
-    return Wrap(
-      spacing: compact ? 4 : 6,
-      runSpacing: compact ? 4 : 6,
-      children: [
-        InfoBadge(
-          icon: Icons.public,
-          text: health.http == 0 ? 'offline' : 'HTTP ${health.http}',
-          tooltip: [
-            '${health.domain}: ${httpOk ? 'HTTP ${health.http}' : 'not reachable (HTTP ${health.http})'}',
-            if (health.certificateDays != null)
-              'Certificate: ${health.certificateDays}d (${health.issuer})',
-            if (health.problems.isNotEmpty)
-              'Problems: ${health.problems.join('; ')}',
-          ].join('\n'),
-          background: httpOk ? null : error.$1,
-          foreground: httpOk ? null : error.$2,
-          dense: compact,
-        ),
-        InfoBadge(
-          icon: Icons.rocket_launch_outlined,
-          text: compact ? deploy.state : 'deploy ${deploy.state}',
-          tooltip: [
-            'Last deploy on the server: ${deploy.state}',
-            if (deploy.when.isNotEmpty) 'When: ${deploy.when}',
-            if (health.release.isNotEmpty)
-              'Release ${health.release}${health.revision.isEmpty ? '' : ' (${health.revision})'}',
-          ].join('\n'),
-          background: deployColors?.$1,
-          foreground: deployColors?.$2,
-          dense: compact,
-        ),
-        if (health.critical24h > 0)
-          InfoBadge(
-            icon: Icons.error_outline,
-            text: '${health.critical24h} CRITICAL',
-            tooltip: [
-              '${health.critical24h} CRITICAL errors in the last 24 h',
-              if (health.lastCritical != null) 'Last: ${health.lastCritical}',
-            ].join('\n'),
-            background: error.$1,
-            foreground: error.$2,
-            dense: compact,
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Wrap(
+        spacing: compact ? 4 : 6,
+        runSpacing: compact ? 4 : 6,
+        children: serverStatusBadges(context, health, compact: compact),
+      );
 }
 
 /// Buttons for what is pending in the repository: its changes, and a deploy.
@@ -364,7 +385,7 @@ class _Actions extends StatelessWidget {
                 tooltip: changesTooltip,
                 onPressed: onChanges,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               _CountButton(
                 icon: Icons.rocket_launch,
                 count: status.undeployed == 0 ? null : status.undeployed,
@@ -431,8 +452,8 @@ class _CountButton extends StatelessWidget {
   Widget build(BuildContext context) {
     const style = ButtonStyle(
       visualDensity: VisualDensity.compact,
-      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-      minimumSize: WidgetStatePropertyAll(Size(0, 34)),
+      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+      minimumSize: WidgetStatePropertyAll(Size(0, 28)),
     );
     final icon = Icon(this.icon, size: 17);
 
@@ -457,8 +478,9 @@ class _CountButton extends StatelessWidget {
 /// names them so the user knows what the Edit dialog will mark and suggest.
 class _IncompleteBanner extends StatelessWidget {
   final List<String> fields;
+  final bool iconOnly;
 
-  const _IncompleteBanner({required this.fields});
+  const _IncompleteBanner({required this.fields, this.iconOnly = false});
 
   @override
   Widget build(BuildContext context) {
@@ -471,22 +493,71 @@ class _IncompleteBanner extends StatelessWidget {
       background: colors.errorContainer,
       foreground: colors.onErrorContainer,
       dense: true,
+      iconOnly: iconOnly,
     );
   }
 }
 
-/// Compact security/version badges for a collapsed project row.
-class _VersionCheckBadges extends StatelessWidget {
-  final ProjectVersion check;
+/// Every collapsed badge in a single horizontal line: incomplete-field warning,
+/// all server reports, and the version/security result. The line scales down if
+/// a project has more badges than fit, so it never becomes a second row.
+class _HeaderBadges extends StatelessWidget {
+  final SiteInfo site;
+  final List<SiteServerHealth> healths;
 
-  const _VersionCheckBadges({required this.check});
+  const _HeaderBadges({required this.site, required this.healths});
 
   @override
-  Widget build(BuildContext context) => Wrap(
-        spacing: 6,
-        runSpacing: 4,
-        children: versionCheckBadges(context, check),
-      );
+  Widget build(BuildContext context) {
+    final badges = <Widget>[];
+
+    if (!site.isComplete) {
+      badges.add(_IncompleteBanner(
+        fields: site.site?.missingRequiredFields ?? const ['required fields'],
+        iconOnly: true,
+      ));
+    }
+    // With several servers the icons alone are ambiguous, so each group starts
+    // with its server's name, as in the expanded details.
+    final theme = Theme.of(context);
+    for (final health in healths) {
+      if (healths.length > 1) {
+        badges.add(Padding(
+          padding: const EdgeInsets.only(left: 2, right: 1),
+          child: Text(
+            health.server,
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ));
+      }
+      badges.addAll(serverStatusBadges(context, health.health, compact: true));
+    }
+    if (site.versionChecking) {
+      badges.add(const Tooltip(
+        message: 'Checking versions and advisories…',
+        child: _VersionSpinner(),
+      ));
+    } else if (site.versionCheck case final check?) {
+      badges.addAll(versionCheckBadges(context, check, iconOnly: true));
+    }
+
+    if (badges.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 24,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            for (final badge in badges) ...[badge, const SizedBox(width: 2)],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Everything the read-only check found for one project, in the expanded row.
@@ -510,27 +581,30 @@ class _VersionCheckDetails extends StatelessWidget {
           style: theme.textTheme.labelSmall
               ?.copyWith(color: colors.onSurfaceVariant),
         ),
-        const SizedBox(height: 6),
-        // The compact badges stay in the row header above; repeating them here
-        // showed the same counts and Symfony version twice in the expanded row.
+        const SizedBox(height: 4),
+        // The collapsed header only shows icons; the labelled badges belong here.
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: versionCheckBadges(context, check),
+        ),
         if (check.error != null)
           Padding(
-            padding: const EdgeInsets.only(top: 5),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(check.error!,
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.error)),
+                style:
+                    theme.textTheme.bodySmall?.copyWith(color: colors.error)),
           ),
         if (check.hasComposer) ...[
           if (check.repoPath.isNotEmpty)
             _DetailRow(label: 'Local repo', value: check.repoPath),
           if (check.phpConstraint != null)
             _DetailRow(label: 'PHP constraint', value: check.phpConstraint!),
-          if (check.symfony != null)
-            // The header badge already shows "current → latest"; show only the
-            // missing half here so the version is not printed twice.
-            _DetailRow(
-              label: latest == null ? 'Symfony' : 'Symfony latest',
-              value: latest ?? check.symfony!,
-            ),
+          // An outdated Symfony is already in the full "current → latest"
+          // badge above; show this row only when no upgrade was reported.
+          if (check.symfony != null &&
+              (latest == null || latest == check.symfony))
+            _DetailRow(label: 'Symfony', value: check.symfony!),
           if (check.advisories.isNotEmpty) ...[
             const SizedBox(height: 6),
             // Collapsed by default: the badge above already carries the count,
@@ -691,8 +765,10 @@ class _PackageLine extends StatelessWidget {
       );
 }
 
-/// Badges shared by the collapsed row and the expanded details.
-List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check) {
+/// Badges shared by the collapsed row and the expanded details. [iconOnly]
+/// keeps the header to a single symbol; the expanded row shows the full text.
+List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
+    {bool iconOnly = false}) {
   final colors = Theme.of(context).colorScheme;
   final error = (colors.errorContainer, colors.onErrorContainer);
   final warning = _warningColors(context);
@@ -708,17 +784,20 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check) {
         background: error.$1,
         foreground: error.$2,
         dense: true,
+        iconOnly: iconOnly,
       ),
     if (check.hasComposer && check.directOutdated.isNotEmpty)
       InfoBadge(
         icon: Icons.update,
         text: countLabel(check.directOutdated.length, 'outdated package'),
         tooltip: check.directOutdated
-            .map((package) => '${package.name} ${package.version} → ${package.latest}')
+            .map((package) =>
+                '${package.name} ${package.version} → ${package.latest}')
             .join('\n'),
         background: warning.$1,
         foreground: warning.$2,
         dense: true,
+        iconOnly: iconOnly,
       ),
     if (check.symfonyLatest case final latest?)
       if (check.symfony != null && latest != check.symfony)
@@ -728,12 +807,14 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check) {
           background: warning.$1,
           foreground: warning.$2,
           dense: true,
+          iconOnly: iconOnly,
         ),
     if (check.status == ProjectVersionStatus.noComposer)
-      const InfoBadge(
+      InfoBadge(
         icon: Icons.folder_off_outlined,
         text: 'No composer.lock',
         dense: true,
+        iconOnly: iconOnly,
       ),
     if (check.status == ProjectVersionStatus.error)
       InfoBadge(
@@ -742,13 +823,19 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check) {
         background: error.$1,
         foreground: error.$2,
         dense: true,
+        iconOnly: iconOnly,
       ),
   ];
 
   // A successful check with nothing to report is a single quiet badge.
   if (badges.isEmpty) {
-    return const [
-      InfoBadge(icon: Icons.verified_outlined, text: 'Up to date', dense: true),
+    return [
+      InfoBadge(
+        icon: Icons.verified_outlined,
+        text: 'Up to date',
+        dense: true,
+        iconOnly: iconOnly,
+      ),
     ];
   }
   return badges;
@@ -1173,6 +1260,10 @@ class InfoBadge extends StatelessWidget {
   /// Less padding, for the row layout.
   final bool dense;
 
+  /// Shows only the icon in a collapsed row. The text becomes the tooltip when
+  /// there is no more specific one, so the icon still has an accessible label.
+  final bool iconOnly;
+
   const InfoBadge({
     super.key,
     required this.icon,
@@ -1181,24 +1272,36 @@ class InfoBadge extends StatelessWidget {
     this.foreground,
     this.tooltip,
     this.dense = false,
+    this.iconOnly = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final badge = _badge(context);
-    return tooltip == null ? badge : Tooltip(message: tooltip!, child: badge);
+    final message = iconOnly ? (tooltip ?? text) : tooltip;
+    return message == null ? badge : Tooltip(message: message, child: badge);
   }
 
   Widget _badge(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final fg = foreground ?? colors.onSecondaryContainer;
+    final decoration = BoxDecoration(
+      color: background ?? colors.secondaryContainer,
+      borderRadius: BorderRadius.circular(6),
+    );
+
+    if (iconOnly) {
+      return Container(
+        width: 24,
+        height: 22,
+        decoration: decoration,
+        child: Center(child: Icon(icon, size: 15, color: fg)),
+      );
+    }
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: dense ? 6 : 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: background ?? colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(6),
-      ),
+      decoration: decoration,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

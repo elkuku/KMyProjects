@@ -20,6 +20,7 @@ import 'widgets/deploy_dialog.dart';
 import 'widgets/deploy_to_server_dialog.dart';
 import 'widgets/environments_dialog.dart';
 import 'widgets/add_site_dialog.dart';
+import 'widgets/app_version_label.dart';
 import 'widgets/rollback_dialog.dart';
 import 'widgets/servers_dialog.dart';
 import 'widgets/server_action_dialog.dart';
@@ -88,6 +89,7 @@ class MyApp extends StatefulWidget {
     this.services,
     this.initialVersionReport,
     this.autoVersionCheck,
+    this.buildStamp,
   });
 
   /// Where the theme choice is saved; the default is the app's support folder.
@@ -102,6 +104,9 @@ class MyApp extends StatefulWidget {
   /// Whether to run the read-only check on startup. The real app does; injected test
   /// services do not unless they opt in.
   final bool? autoVersionCheck;
+
+  /// Fixed build time for the header; null uses the executable's timestamp.
+  final String? buildStamp;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -163,6 +168,7 @@ class _MyAppState extends State<MyApp> {
         preferences: preferences,
         initialVersionReport: widget.initialVersionReport,
         autoVersionCheck: widget.autoVersionCheck ?? widget.services == null,
+        buildStamp: widget.buildStamp,
       ),
     );
   }
@@ -178,6 +184,7 @@ class MyHomePage extends StatefulWidget {
     this.preferences,
     this.initialVersionReport,
     this.autoVersionCheck = false,
+    this.buildStamp,
   });
 
   final String title;
@@ -194,11 +201,18 @@ class MyHomePage extends StatefulWidget {
   /// Run the read-only check once after the saved server is known.
   final bool autoVersionCheck;
 
+  /// Fixed build time for the header; null uses the executable's timestamp.
+  final String? buildStamp;
+
   @override
   State<MyHomePage> createState() => _MyHomePageState();
 }
 
 class _MyHomePageState extends State<MyHomePage> {
+  /// Project reads and the version/security report stay usable for this long when
+  /// switching servers. The Refresh button ignores the cache and rebuilds everything.
+  static const responseCacheTtl = Duration(minutes: 3);
+
   /// The sites as saved, and what was read about each; both in the same order.
   List<Site> sites = [];
   List<SiteInfo> siteInfos = [];
@@ -223,6 +237,9 @@ class _MyHomePageState extends State<MyHomePage> {
 
   /// True while a version check runs; the affected summary and rows show their own spinners.
   bool versionChecking = false;
+
+  /// When the current version/security report was fetched, for the short switch cache.
+  DateTime? _versionCheckAt;
 
   /// True while a server switch is still rebuilding the rows; only the server menu shows a
   /// small spinner, the old list stays visible and usable.
@@ -282,9 +299,10 @@ class _MyHomePageState extends State<MyHomePage> {
   /// Reads the report of every server with a health target. One future per server feeds
   /// the status pane (when that server is active) and the matching project cards.
   /// Completes when all reports have settled, for the switch loading overlay.
-  Future<void> _reloadHealth() async {
+  Future<void> _reloadHealth({Server? only}) async {
+    final targets = only == null ? servers : [only];
     final futures = <String, Future<ServerHealth>>{
-      for (final server in servers)
+      for (final server in targets)
         if (server.hasHealthCheck)
           server.name: services.fetchServerHealth(server),
     };
@@ -292,10 +310,15 @@ class _MyHomePageState extends State<MyHomePage> {
       (future) => future.then((_) {}, onError: (_) {}),
     ));
     setState(() {
-      _health
-        ..clear()
-        ..addAll(futures);
-      _siteHealth.clear();
+      if (only == null) {
+        _health
+          ..clear()
+          ..addAll(futures);
+        _siteHealth.clear();
+      } else {
+        // A server switch keeps the other servers' cached reports.
+        _health.addAll(futures);
+      }
     });
 
     for (final entry in futures.entries) {
@@ -312,36 +335,90 @@ class _MyHomePageState extends State<MyHomePage> {
 
   /// Reloads everything depending on the active server and waits until the visible data
   /// has settled. Each part shows its own spinner while it is pending; no full-window overlay.
-  Future<void> _reloadActiveData({bool showLoading = true}) async {
+  Future<void> _reloadActiveData({
+    bool showLoading = true,
+    bool refresh = false,
+    bool serverSwitch = false,
+  }) async {
     if (showLoading && mounted) setState(() => switchingServer = true);
     try {
-      // Rebuild the rows at once; their own futures show spinners in the affected cards.
-      // Waiting for every local repository here would delay the server pane and the check.
-      await loadInfos(waitForRows: false);
+      // A server switch only rebuilds projects that have an environment on that
+      // server; other rows keep their cached futures until Refresh or the TTL ends.
+      final active = _active;
+      await loadInfos(
+        waitForRows: false,
+        reloadWhen: serverSwitch && active != null
+            ? (site) => _deployedOn(site, active)
+            : null,
+      );
       if (versionReport != null) _applyVersionReport(versionReport!);
+      // Switching only asks the newly selected server; Refresh asks every server.
+      final health = serverSwitch
+          ? active != null
+              ? _reloadHealth(only: active)
+              : Future<void>.value()
+          : _reloadHealth();
       await Future.wait([
-        _reloadHealth(),
-        if (widget.autoVersionCheck) _runVersionCheck(),
+        health,
+        if (widget.autoVersionCheck)
+          _runVersionCheck(force: refresh, serverSwitch: serverSwitch),
       ]);
     } finally {
       if (showLoading && mounted) setState(() => switchingServer = false);
     }
   }
 
-  /// Runs the read-only check and keeps its result for the left summary and the rows.
-  /// Only those parts show a spinner; the rest of the app stays interactive.
-  Future<void> _runVersionCheck() async {
+  bool _fresh(DateTime? at) =>
+      at != null && DateTime.now().difference(at) < responseCacheTtl;
+
+  bool _deployedOn(Site site, Server server) =>
+      site.targets.any((target) => target.server == server.name);
+
+  /// The read-only check keeps its result for the summary and the rows. A server
+  /// switch checks only projects deployed there (or just the server while the
+  /// cached project results are still fresh); Refresh checks every project.
+  Future<void> _runVersionCheck({
+    bool force = false,
+    bool serverSwitch = false,
+  }) async {
+    final active = _active;
+    final previous = versionReport;
+    if (!force &&
+        !serverSwitch &&
+        previous != null &&
+        _fresh(_versionCheckAt)) {
+      return;
+    }
+
+    final reuseProjects =
+        serverSwitch && !force && previous != null && _fresh(_versionCheckAt);
+    final checked = serverSwitch
+        ? reuseProjects || active == null
+            ? const <Site>[]
+            : sites.where((site) => _deployedOn(site, active)).toList()
+        : sites;
+
     if (mounted) {
       setState(() {
         versionChecking = true;
         for (final info in siteInfos) {
-          info.versionChecking = true;
+          if (info.site != null && checked.contains(info.site)) {
+            info.versionChecking = true;
+          }
         }
       });
     }
     try {
-      final report = await services.checkVersions(sites, _active);
-      if (mounted) setState(() => _applyVersionReport(report));
+      final fresh = await services.checkVersions(checked, active);
+      final report = serverSwitch && previous != null
+          ? _mergeVersionReport(fresh, checked, previous)
+          : fresh;
+      if (mounted) {
+        setState(() {
+          _versionCheckAt = DateTime.now();
+          _applyVersionReport(report);
+        });
+      }
     } catch (error) {
       if (mounted) _showMessage('Version check failed: $error');
     } finally {
@@ -354,6 +431,35 @@ class _MyHomePageState extends State<MyHomePage> {
         });
       }
     }
+  }
+
+  /// Keeps cached project results that were not part of this server switch. The
+  /// server half of the report always comes from the fresh check.
+  VersionReport _mergeVersionReport(
+    VersionReport fresh,
+    List<Site> checked,
+    VersionReport previous,
+  ) {
+    final paths = checked
+        .map((site) =>
+            site.repoPath.isEmpty ? null : RepoStatus.expandHome(site.repoPath))
+        .whereType<String>()
+        .toSet();
+    final names = checked
+        .map((site) => site.displayName.isEmpty ? site.name : site.displayName)
+        .toSet();
+    final kept = previous.projects.where((project) {
+      final repo = project.repoPath.isEmpty
+          ? null
+          : RepoStatus.expandHome(project.repoPath);
+      return !paths.contains(repo) && !names.contains(project.name);
+    });
+    return VersionReport(
+      generatedAt: fresh.generatedAt,
+      server: fresh.server,
+      serverError: fresh.serverError,
+      projects: [...kept, ...fresh.projects],
+    );
   }
 
   /// Fills the already built rows with their check result. Mutating the existing
@@ -384,7 +490,7 @@ class _MyHomePageState extends State<MyHomePage> {
     if (name == activeServer) return;
     setState(() => activeServer = name);
     await _saveServers();
-    await _reloadActiveData();
+    await _reloadActiveData(serverSwitch: true);
   }
 
   Future<void> _manageServers() async {
@@ -395,7 +501,7 @@ class _MyHomePageState extends State<MyHomePage> {
       if (_active == null) activeServer = '';
     });
     await _saveServers();
-    await _reloadActiveData();
+    await _reloadActiveData(refresh: true);
   }
 
   List<Server> get _kmyServers =>
@@ -564,7 +670,12 @@ class _MyHomePageState extends State<MyHomePage> {
   /// Reads the sites and rebuilds their rows. By default it also waits for the futures
   /// behind those rows; the startup and server paths skip that wait so each card can show
   /// its own spinner and the server pane does not wait on local repositories.
-  Future<void> loadInfos({bool waitForRows = true}) async {
+  /// Rebuilds [SiteInfo] rows. [reloadWhen] selects which saved sites need fresh
+  /// futures; the others keep their still-cached reads (and expanded state).
+  Future<void> loadInfos({
+    bool waitForRows = true,
+    bool Function(Site site)? reloadWhen,
+  }) async {
     List<Site> saved;
     try {
       saved = await services.settings.readSettings();
@@ -573,16 +684,80 @@ class _MyHomePageState extends State<MyHomePage> {
       return;
     }
     if (!mounted) return;
+
+    final previous = siteInfos;
+    final infos = <SiteInfo>[];
+    for (var i = 0; i < saved.length; i++) {
+      final site = saved[i];
+      final cached = i < previous.length &&
+          reloadWhen != null &&
+          !reloadWhen(site) &&
+          _fresh(previous[i].loadedAt);
+      infos.add(cached ? _reuseInfo(previous[i], site) : _siteInfo(site));
+    }
+
     setState(() {
       sites = saved;
       kmyserverSites.clear();
-      siteInfos = saved.map(_siteInfo).toList();
+      siteInfos = infos;
       loaded = true;
     });
+    for (final info in infos) {
+      _trackKMyServer(info);
+    }
     if (!waitForRows) return;
     await Future.wait(siteInfos.expand((info) => info.loading).map(
-      (future) => future.then((_) {}, onError: (_) {}),
-    ));
+          (future) => future.then((_) {}, onError: (_) {}),
+        ));
+  }
+
+  /// Keeps a project's cached reads while updating it to the newly saved settings.
+  /// Server-specific site info is dropped: the row is not deployed on this server.
+  SiteInfo _reuseInfo(SiteInfo old, Site site) {
+    final active = _active;
+    final activeTarget = active == null
+        ? null
+        : site.targets
+            .where((target) => target.server == active.name)
+            .firstOrNull;
+    final visibleTarget = activeTarget ?? site.mainTarget;
+    final info = SiteInfo(
+      url: _targetUrl(visibleTarget),
+      name: site.displayName,
+      hasName: site.name.isNotEmpty,
+      githubRepo: site.githubRepo,
+      isComplete: site.isComplete,
+      repoPath:
+          site.repoPath.isEmpty ? null : RepoStatus.expandHome(site.repoPath),
+      devUrl: old.devUrl,
+      devInfo: old.devInfo,
+      upstreamTime: old.upstreamTime,
+      targets: site.targets,
+      site: site,
+      versionCheck: old.versionCheck,
+      onSelectedServer: active == null ? null : activeTarget != null,
+      // Git status and local versions are still fresh; the server comparison is not.
+      repoStatus: old.repoStatus,
+      localVersions: old.localVersions,
+      loadedAt: old.loadedAt,
+    );
+    info.versionChecking = old.versionChecking;
+    return info;
+  }
+
+  /// Records a repo's KMyServer deploy target once its status arrives, guarded so
+  /// a row replaced by a later reload cannot write into the current map.
+  void _trackKMyServer(SiteInfo info) {
+    final future = info.repoStatus;
+    if (future == null) return;
+    future.then((status) {
+      final deployUrl = status.deployUrl;
+      if (deployUrl == null) return;
+      final server = KMyServerSite.fromRemoteUrl(deployUrl);
+      if (server != null && mounted && kmyserverSites.containsKey(info)) {
+        kmyserverSites[info] = server;
+      }
+    }, onError: (_) {});
   }
 
   /// Starts reading a site's git status and local versions, plus the versions of
@@ -634,6 +809,7 @@ class _MyHomePageState extends State<MyHomePage> {
       targets: site.targets,
       site: site,
       versionCheck: _versionFor(site, versionReport),
+      onSelectedServer: active == null ? null : activeTarget != null,
     );
     info.repoStatus?.then((status) {
       final server = status.deployUrl == null
@@ -819,20 +995,31 @@ class _MyHomePageState extends State<MyHomePage> {
     // Creating a site on a server is only offered for the selected one, and only
     // while this project is not there yet. Other servers keep their own actions.
     final selected = _active;
+    SiteRowAction? deployToServer;
     if (repoPath != null &&
         selected != null &&
         selected.isKMyServer &&
         _health[selected.name] != null &&
         !matched.any((entry) => entry.key == selected) &&
         _targetForServer(info, selected) == null) {
-      actions.add(SiteRowAction(
+      final headerLabel = 'Deploy this project to ${selected.name}…';
+      void deploy() => _deployToServer(info, selected, null);
+      // The row is dimmed because it has no environment here, so the way out is
+      // visible both as a coloured header icon and as the first labelled action.
+      // The two tooltips differ so both controls stay distinguishable in tests
+      // and for screen readers.
+      actions.add(SiteRowAction(Icons.rocket_launch, headerLabel, deploy,
+          prominent: true));
+      deployToServer = SiteRowAction(
         Icons.rocket_launch,
         'Deploy to ${selected.name}…',
-        () => _deployToServer(info, selected, null),
+        deploy,
         place: SiteActionPlace.details,
-        filled: true,
-      ));
+        prominent: true,
+      );
     }
+
+    if (deployToServer != null) actions.insert(0, deployToServer);
 
     actions.add(SiteRowAction(
       Icons.delete_outline,
@@ -1159,7 +1346,10 @@ class _MyHomePageState extends State<MyHomePage> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        title: Text(widget.title),
+        title: AppVersionTitle(
+          title: widget.title,
+          buildStamp: widget.buildStamp,
+        ),
         actions: [
           _serverMenu(),
           if (switchingServer)
@@ -1186,7 +1376,7 @@ class _MyHomePageState extends State<MyHomePage> {
               icon: Icon(themeModeButton(widget.themeMode).$1),
             ),
           IconButton(
-            onPressed: () => _reloadActiveData(),
+            onPressed: () => _reloadActiveData(refresh: true),
             tooltip: 'Refresh sites, server status and checks',
             icon: const Icon(Icons.refresh),
           ),

@@ -44,7 +44,7 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
         .toList();
 
     return Card(
-      margin: const EdgeInsets.fromLTRB(12, 3, 12, 3),
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         // Clicking the row shows its details.
@@ -53,16 +53,17 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 5, 4, 5),
+              padding: const EdgeInsets.fromLTRB(10, 3, 4, 3),
               child: Row(
                 children: [
                   Icon(
                     widget.health.problems.isEmpty
                         ? Icons.dns_outlined
                         : Icons.error_outline,
+                    size: 18,
                     color: widget.health.problems.isEmpty ? null : colors.error,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -78,8 +79,11 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                           style: theme.textTheme.bodySmall
                               ?.copyWith(color: colors.onSurfaceVariant),
                         ),
-                        const SizedBox(height: 4),
-                        ServerSiteStatus(health: widget.health, compact: true),
+                        if (!expanded) ...[
+                          const SizedBox(height: 2),
+                          ServerSiteStatus(
+                              health: widget.health, compact: true),
+                        ],
                       ],
                     ),
                   ),
@@ -88,9 +92,12 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                   const SizedBox(width: 2),
                   IconButton(
                     tooltip: expanded ? 'Hide details' : 'Show details',
-                    icon:
-                        Icon(expanded ? Icons.expand_less : Icons.expand_more),
+                    icon: Icon(expanded ? Icons.expand_less : Icons.expand_more,
+                        size: 18),
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                        minWidth: 28, minHeight: 28, maxHeight: 28),
                     onPressed: () => setState(() => expanded = !expanded),
                   ),
                   if (widget.openInMenu != null) widget.openInMenu!,
@@ -104,8 +111,9 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // The header already shows the same status badges; only the
-                    // context below is unique to the expanded details.
+                    // The collapsed header is icons only; the full status is here.
+                    ServerSiteStatus(health: widget.health),
+                    const SizedBox(height: 8),
                     Text(
                       'On ${widget.serverName} · not in the projects (temporary)',
                       style: theme.textTheme.bodySmall
