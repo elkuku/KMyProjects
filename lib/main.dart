@@ -556,45 +556,65 @@ class _MyHomePageState extends State<MyHomePage> {
   List<Server> get _healthServers =>
       servers.where((server) => server.hasHealthCheck).toList();
 
-  /// The environment of [info] on [server].
-  SiteTarget? _targetForServer(SiteInfo info, Server server) =>
-      info.targetFor(server.name);
-
-  /// A server site and an environment are the same when their subdomain, address or
-  /// environment name matches.
-  static bool _sameTarget(SiteTarget target, SiteHealth health) {
-    final label = target.subdomain.isNotEmpty
-        ? target.subdomain
-        : target.domain.split('.').first;
-    if (label.isNotEmpty && health.domain.split('.').first == label) {
-      return true;
+  /// The environment of [info] on [server] (matched by `server.name`).
+  ///
+  /// Returns null when [info] has no target on [server], or has duplicate targets
+  /// for the same server; duplicates are rejected, not silently picking the first.
+  SiteTarget? _targetForServer(SiteInfo info, Server server) {
+    final name = server.name;
+    SiteTarget? found;
+    var count = 0;
+    for (final target in info.targets) {
+      if (target.server != name) continue;
+      count++;
+      if (count > 1) return null; // reject duplicate targets on one server
+      found = target;
     }
-    if (health.name == target.name) return true;
-    if (label.isNotEmpty && health.name == label) return true;
-    return false;
+    return found;
+  }
+
+  /// Two projects are the same only when both have a non-empty valid `owner/repo`
+  /// `project_id` and they are equal (case-insensitive). No name/domain/subdomain
+  /// or repo-name guessing; empty ids never match.
+  static bool _sameProjectId(String? localId, String? serverId) =>
+      Site.sameProjectId(localId, serverId);
+
+  /// The local `owner/repo` project id of [info]: the committed `project_id` file
+  /// in the repository (preferred) or the GitHub `owner/repo`, validated exactly.
+  static String _localProjectId(SiteInfo info) =>
+      Site.normalizeProjectId(info.projectId) ?? '';
+
+  /// `owner/repo` project ids that occur on more than one local project, normalized
+  /// lowercase; duplicates are rejected (never match, never count as unique).
+  Set<String> _duplicateProjectIds() {
+    final counts = <String, int>{};
+    for (final info in siteInfos) {
+      final id = _localProjectId(info);
+      if (id.isEmpty) continue; // empty ids are rejected separately
+      final key = id.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return {
+      for (final entry in counts.entries)
+        if (entry.value > 1) entry.key,
+    };
   }
 
   bool _matchesOn(Server server, SiteInfo info, SiteHealth health) {
+    if (server.name.isEmpty) return false;
     final target = _targetForServer(info, server);
-    return target != null && _sameTarget(target, health);
-  }
-
-  /// Avoid listing a server site twice when the local project has no explicit
-  /// target on that server but its repo/name clearly is the same project.
-  bool _sameProject(SiteInfo info, SiteHealth health) {
-    String key(String value) =>
-        value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final serverName = key(health.name);
-    final serverDomain = key(health.domain.split('.').first);
-    final localName = key(info.name);
-    final repoName = info.repoPath == null || info.repoPath!.isEmpty
-        ? ''
-        : key(info.repoPath!.split(RegExp(r'[/\\]')).last);
-    return serverName.isNotEmpty &&
-        (serverName == localName ||
-            serverName == repoName ||
-            serverDomain == localName ||
-            serverDomain == repoName);
+    if (target == null) return false; // no target on server.name, or duplicate targets
+    final serverId = health.projectId; // null/empty server id: reject
+    if (serverId == null || serverId.isEmpty) return false;
+    // Prefer the persisted target id; else the local project id. Empty: reject.
+    final localId = target.projectId.isNotEmpty
+        ? target.projectId
+        : _localProjectId(info);
+    if (localId.isEmpty) return false; // empty local id: reject
+    if (_duplicateProjectIds().contains(localId.toLowerCase())) {
+      return false; // duplicate local project id: reject
+    }
+    return _sameProjectId(localId, serverId);
   }
 
   SiteHealth? _healthFor(Server server, SiteInfo info) {
@@ -652,14 +672,21 @@ class _MyHomePageState extends State<MyHomePage> {
         siteInfos.where((info) => _matchesOn(server, info, health)).firstOrNull;
     if (info == null || info.site == null) return;
 
+    // Require the same server + same `project_id`; never name/domain matching.
+    final targetId = _localProjectId(info);
+    final serverId = health.projectId;
     final targets = [
       for (final target in info.site!.targets)
-        if (target.server == server.name && _sameTarget(target, health))
+        if (target.server == server.name &&
+            _sameProjectId(
+                target.projectId.isNotEmpty ? target.projectId : targetId,
+                serverId))
           SiteTarget(
             name: target.name,
             server: '',
             url: _targetUrl(target),
             deployRemote: SiteTarget.noDeploy,
+            projectId: target.projectId.isNotEmpty ? target.projectId : targetId,
           )
         else
           target,
@@ -720,6 +747,19 @@ class _MyHomePageState extends State<MyHomePage> {
     final repoPath = info.repoPath;
     if (!server.isKMyServer || repoPath == null) return;
 
+    // A stable, unique `owner/repo` project id (committed `project_id`, public
+    // GitHub) is required; empty or duplicate ids are rejected.
+    final projectId = _localProjectId(info);
+    if (projectId.isEmpty) {
+      _showMessage(
+          'Add a committed project_id (owner/repo) before deploying to server');
+      return;
+    }
+    if (_duplicateProjectIds().contains(projectId.toLowerCase())) {
+      _showMessage('Duplicate project id $projectId; ids must be unique');
+      return;
+    }
+
     final remotes = await services.listRemotes(repoPath);
     final status = await services.checkRepo(repoPath, server.remote);
     if (!mounted) return;
@@ -755,12 +795,14 @@ class _MyHomePageState extends State<MyHomePage> {
     if (result.error case final message?) _showMessage(message);
 
     final targets = [...info.targets];
+    // Reject duplicate targets for one server; replace the single existing one.
     final index = targets.indexWhere((item) => item.server == server.name);
     final updated = SiteTarget(
       name: index < 0 ? server.name : targets[index].name,
       server: server.name,
       subdomain: result.subdomain,
       deployRemote: server.remote,
+      projectId: projectId,
     );
     if (index < 0) {
       targets.add(updated);
@@ -1345,12 +1387,17 @@ class _MyHomePageState extends State<MyHomePage> {
   /// entries, not settings, and keep the server they came from.
   List<({Server server, SiteHealth health})> get _serverOnlySites {
     final result = <({Server server, SiteHealth health})>[];
+    final seen = <String>{}; // reject duplicate server-only entries
     for (final server in _kmyServers) {
       for (final health in _siteHealth[server.name] ?? const <SiteHealth>[]) {
-        if (!siteInfos.any((info) =>
-            _matchesOn(server, info, health) || _sameProject(info, health))) {
-          result.add((server: server, health: health));
-        }
+        // Server-only projects are matched and listed by `project_id` only;
+        // no name/domain/repo-name guessing.
+        if (siteInfos.any((info) => _matchesOn(server, info, health))) continue;
+        // Reject duplicate server-only entries on the same server + project id.
+        final key =
+            '${server.name}/${(health.projectId ?? health.domain).toLowerCase()}';
+        if (!seen.add(key)) continue;
+        result.add((server: server, health: health));
       }
     }
     return result;

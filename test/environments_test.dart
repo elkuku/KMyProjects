@@ -353,17 +353,20 @@ void main() {
       final settings = _MemorySettings([
         Site(
           name: 'Shop',
+          githubRepo: 'https://github.com/elkuku/shop',
           targets: [
             SiteTarget(
                 name: 'vm1',
                 server: 'VM 1',
                 subdomain: 'shop',
-                deployRemote: 'vm1'),
+                deployRemote: 'vm1',
+                projectId: 'elkuku/shop'),
             SiteTarget(
                 name: 'vm2',
                 server: 'VM 2',
                 subdomain: 'shop',
-                deployRemote: 'vm2'),
+                deployRemote: 'vm2',
+                projectId: 'elkuku/shop'),
           ],
         ),
       ]);
@@ -371,8 +374,9 @@ void main() {
         preferences: _Preferences([vm1, vm2], 'VM 1'),
         services: _services(settings, health: (server) async {
           fetched.add(server.name);
-          return ServerHealth.fromJson(
-              _health('test-${server.name}', server.siteDomain('shop')));
+          final json = _health('test-${server.name}', server.siteDomain('shop'));
+          (json['sites'] as List).first['project_id'] = 'elkuku/shop';
+          return ServerHealth.fromJson(json);
         }),
       ));
       await tester.pumpAndSettle();
@@ -394,6 +398,58 @@ void main() {
       expect(find.text('Open in browser'), findsOneWidget);
       expect(find.text('Open vm1 (shop.vm1.localhost)'), findsNothing);
       expect(find.text('Open vm2 (shop.vm2.localhost)'), findsOneWidget);
+    });
+
+    testWidgets('matching requires project_id; no name/domain fallback; duplicates rejected',
+        (tester) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final settings = _MemorySettings([
+        // two local projects sharing the same project id => duplicate, rejected
+        Site(
+          name: 'Shop A',
+          githubRepo: 'https://github.com/elkuku/shop',
+          targets: [
+            SiteTarget(
+                name: 'a',
+                server: 'VM 1',
+                subdomain: 'shop',
+                projectId: 'elkuku/shop'),
+          ],
+        ),
+        Site(
+          name: 'Shop B',
+          githubRepo: 'https://github.com/elkuku/shop',
+          targets: [
+            SiteTarget(
+                name: 'b',
+                server: 'VM 1',
+                subdomain: 'shop-b',
+                projectId: 'elkuku/shop'),
+          ],
+        ),
+      ]);
+      await tester.pumpWidget(MyApp(
+        preferences: _Preferences([vm1], 'VM 1'),
+        services: _services(settings, health: (_) async {
+          final json = _health('test', vm1.siteDomain('shop'));
+          // same name/domain as a local target, but project_id must match
+          (json['sites'] as List).first['name'] = 'shop';
+          (json['sites'] as List).first['domain'] = vm1.siteDomain('shop');
+          (json['sites'] as List).first['project_id'] = 'elkuku/shop';
+          return ServerHealth.fromJson(json);
+        }),
+      ));
+      await tester.pumpAndSettle();
+
+      // No local project matches: duplicate local ids rejected + no name/domain
+      // fallback. The server site is shown temporarily, not merged into a project.
+      await expandRow(tester, 'shop');
+      expect(find.textContaining('not in the projects'), findsOneWidget);
+      expect(find.text('Shop A'), findsOneWidget);
+      expect(find.text('Shop B'), findsOneWidget);
     });
   });
 }

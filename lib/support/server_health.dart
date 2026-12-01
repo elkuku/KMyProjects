@@ -1,3 +1,5 @@
+import 'site.dart' show Site;
+
 /// The read-only report from `server-health --json` (schema 1).
 ///
 /// [problems] is the number of lines the text report marks with `!!`; [warnings] expands those
@@ -284,6 +286,12 @@ class SiteHealth {
   final String? lastCritical;
   final List<String> problems;
 
+  /// The public stable `owner/repo` project id reported for this site (`project_id`,
+  /// e.g. from the committed file exposed at `/system/info/` or read by
+  /// `server-health`); null when missing, empty, or not exactly `owner/repo`.
+  /// Matching a project to a server site uses only this id, never name/domain.
+  final String? projectId;
+
   const SiteHealth({
     required this.name,
     required this.domain,
@@ -296,6 +304,7 @@ class SiteHealth {
     required this.critical24h,
     required this.lastCritical,
     required this.problems,
+    this.projectId,
   });
 
   factory SiteHealth.fromJson(Map<String, dynamic> json) {
@@ -315,6 +324,9 @@ class SiteHealth {
       critical24h: _int(json['critical24h']),
       lastCritical: last.isEmpty ? null : last,
       problems: _strings(json['problems']),
+      // `project_id` snake_case from server-health; reject empty/invalid ids.
+      projectId: Site.normalizeProjectId(_string(json['project_id'])) ??
+          Site.normalizeProjectId(_string(json['projectId'])),
     );
   }
 }

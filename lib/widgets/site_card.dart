@@ -6,6 +6,7 @@ import '../support/local_versions.dart';
 import '../support/plural.dart';
 import '../support/repo_status.dart';
 import '../support/server_health.dart' show SiteHealth;
+import '../support/site.dart' show Site;
 import '../support/site_info.dart';
 import '../support/version_check.dart'
     show
@@ -1437,7 +1438,7 @@ class _Versions extends StatelessWidget {
       if (info.projectId != null)
         Builder(builder: (context) {
           final warning = _warningColors(context);
-          final matches = info.projectId == site.projectId;
+          final matches = Site.sameProjectId(info.projectId, site.projectId);
           return InfoBadge(
             icon: Icons.tag,
             text: 'ID ${info.projectId}',

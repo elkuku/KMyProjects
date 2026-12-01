@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'server.dart';
 
 /// One environment of a project: local Symfony, Plesk prod, a KMyServer, a VM, …
@@ -19,12 +21,18 @@ class SiteTarget {
 
   final String deployRemote;
 
+  /// The public stable `owner/repo` project id of the project on this environment
+  /// (see [Site.projectId]); empty when it is unknown. Matching to a server site
+  /// uses only this id, never name/domain/repo-name guessing.
+  final String projectId;
+
   const SiteTarget({
     required this.name,
     this.server = '',
     this.subdomain = '',
     this.url = '',
     this.deployRemote = autoDeploy,
+    this.projectId = '',
   });
 
   /// The full address, using the selected server's base URL for new environments.
@@ -66,6 +74,10 @@ class SiteTarget {
       subdomain: text('subdomain'),
       url: text('url'),
       deployRemote: text('deployRemote'),
+      // Accept both `project_id` and `projectId`; store an empty string when invalid.
+      projectId: Site.normalizeProjectId(text('project_id')) ??
+          Site.normalizeProjectId(text('projectId')) ??
+          '',
     );
   }
 
@@ -78,6 +90,7 @@ class SiteTarget {
         else
           'url': url,
         if (deployRemote != autoDeploy) 'deployRemote': deployRemote,
+        if (projectId.isNotEmpty) 'project_id': projectId,
       };
 
   @override
@@ -87,10 +100,12 @@ class SiteTarget {
       other.server == server &&
       other.subdomain == subdomain &&
       other.url == url &&
-      other.deployRemote == deployRemote;
+      other.deployRemote == deployRemote &&
+      other.projectId == projectId;
 
   @override
-  int get hashCode => Object.hash(name, server, subdomain, url, deployRemote);
+  int get hashCode =>
+      Object.hash(name, server, subdomain, url, deployRemote, projectId);
 }
 
 /// A project to check, with its local repository, GitHub repository and environments.
@@ -225,13 +240,82 @@ class Site {
     return (list[0], repo);
   }
 
-  /// A public, stable project id: the GitHub `owner/repo` path.
+  /// Filename in the project repository root holding the public stable `owner/repo` id.
+  /// It must be committed to a public GitHub repository and readable over HTTP(S)
+  /// (also exposed at `/system/info/` as `project_id` by the system tools bundle).
+  static const projectIdFileName = 'project_id';
+
+  /// `owner/repo`: exactly one slash, non-empty owner and repo, no whitespace, no `.git`.
+  /// GitHub names are unique per owner (case-insensitive); case is preserved here.
+  static final RegExp _ownerRepoPattern =
+      RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+$');
+
+  /// Normalizes [text] to a validated `owner/repo` id, or null when it is not
+  /// exactly `owner/repo`. Empty, missing, or malformed ids are rejected (null),
+  /// never guessed.
+  static String? normalizeProjectId(String? text) {
+    if (text == null) return null;
+    final value = text.trim();
+    if (value.isEmpty) return null;
+    if (!_ownerRepoPattern.hasMatch(value)) return null;
+    // Reject `.`, `..`, `.git`, and repo names ending in `.git`.
+    final repo = value.substring(value.indexOf('/') + 1);
+    if (repo == '.' || repo == '..' || repo == '.git') return null;
+    if (repo.toLowerCase().endsWith('.git')) return null;
+    return value;
+  }
+
+  /// An error for a user-entered `owner/repo` project id, or null when valid.
+  static String? projectIdError(String text) =>
+      normalizeProjectId(text) == null ? 'Use owner/repo' : null;
+
+  /// Whether [a] and [b] are the same `owner/repo` id. Both must be non-empty;
+  /// GitHub names are case-insensitive. No name/domain/repo-name guessing.
+  static bool sameProjectId(String? a, String? b) {
+    final left = normalizeProjectId(a);
+    final right = normalizeProjectId(b);
+    return left != null &&
+        right != null &&
+        left.toLowerCase() == right.toLowerCase();
+  }
+
+  /// The committed `owner/repo` id read from `project_id` in the local repository
+  /// root ([repoPath]); null when absent, unreadable, empty, or not `owner/repo`.
+  String? get localProjectId {
+    final root = repoPath.trim();
+    if (root.isEmpty) return null;
+    try {
+      final file = File('${_expandHome(root)}/$projectIdFileName');
+      if (!file.existsSync()) return null;
+      return normalizeProjectId(file.readAsStringSync());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// A public, stable project id: `owner/repo`.
   ///
-  /// It is empty for old, incomplete records. GitHub repository names are unique
-  /// per owner, so this identifies the project wherever it runs.
+  /// The committed `project_id` file in the project repository is preferred; it
+  /// must contain exactly `owner/repo`. Otherwise this falls back to the GitHub
+  /// `https://github.com/owner/repo` repository as `owner/repo`. It is empty for
+  /// old, incomplete records. GitHub repository names are unique per owner, so
+  /// this identifies the project wherever it runs; nothing is guessed from
+  /// name/domain/repo-name.
   String get projectId {
+    final local = localProjectId;
+    if (local != null) return local;
     final ownerRepo = githubOwnerRepo;
     return ownerRepo == null ? '' : '${ownerRepo.$1}/${ownerRepo.$2}';
+  }
+
+  /// Expands a leading `~` to the user's home directory.
+  static String _expandHome(String path) {
+    if (path == '~') return Platform.environment['HOME'] ?? path;
+    if (path.startsWith('~/')) {
+      final home = Platform.environment['HOME'];
+      return home == null ? path : '$home${path.substring(1)}';
+    }
+    return path;
   }
 
   /// An error for an environment address, or null if [text] is a full http(s) URL.

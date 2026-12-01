@@ -103,12 +103,19 @@ class SiteInfo {
     DateTime? loadedAt,
   }) : loadedAt = loadedAt ?? DateTime.now();
 
-  /// The target for [server] (a [Server.name]), or null if this project has none there.
+  /// The single target for [server] (a [Server.name]), or null if this project has
+  /// none there. Duplicate targets for the same server are rejected (null), not
+  /// silently picking the first.
   SiteTarget? targetFor(String server) {
+    SiteTarget? found;
+    var count = 0;
     for (final target in targets) {
-      if (target.server == server) return target;
+      if (target.server != server) continue;
+      count++;
+      if (count > 1) return null; // reject duplicate targets on one server
+      found = target;
     }
-    return null;
+    return found;
   }
 }
 

@@ -807,6 +807,7 @@ void main() {
       'critical24h': 0,
       'lastCritical': null,
       'problems': <String>[],
+      'project_id': 'elkuku/shop.example.com',
     };
 
     await tester.pumpWidget(MyApp(
