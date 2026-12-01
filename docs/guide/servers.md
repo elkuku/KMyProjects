@@ -14,6 +14,12 @@ server. Manage them with the server switch in the app bar → **Servers…**:
   `root@example.com`) to enable the read-only Plesk report. The two SSH targets are mutually
   exclusive: Plesk never gets KMyServer's site creation, backup or rollback actions. The app runs
   the installed `plesk-health` script from KMyServer over SSH; no password is stored in the app.
+- **Local VM** — opt-in `isVm` flag with a local **VM script** path (default
+  `~/repos/KMyServer/vm/vm.sh`). When enabled, **Start VM** asks for confirmation, runs only fixed
+  `<vm script> start`, streams output and shows the exit code, then reloads health/version checks.
+  The read-only `<vm script> status` probe switches the button to **Stop VM** when the VM is running;
+  **Stop VM** asks for confirmation and runs only fixed `<vm script> stop`, then reloads. No VM name
+  matching, `reset`, `ssh`, remote shell or arbitrary command is added.
 - **Server base URL** — the one address every project on this server builds on, e.g.
   `https://vm.localhost:8443` for the test VM or `https://example.com` for Plesk. A project stores
   only a subdomain on each [environment](./settings#environments); the app derives
@@ -62,16 +68,16 @@ second site list in the status pane:
   server is selected or the site is removed. Its buttons offer the same server actions.
 - When a KMyServer is selected, a project that is **not on that server yet** gets a
   **Deploy to `<server>`…** button in its expanded details. It is not shown for other servers or
-  for a project that already has an environment there. It asks which site name, subdomain and git
-  template to use (prefilled from the project and its remotes), shows the address derived from that
-  server's base URL, runs `site-add` as root, adds the server remote locally and then uses the usual
-  Deploy dialog to push the branch. The chosen subdomain/name is saved back into the project's
-  environment.
+  for a project that already has an environment there. It asks which site name and subdomain to use,
+  shows the address derived from that server's base URL, runs `site-add` as root **without a
+  template**, adds the server remote locally and then uses the usual Deploy dialog to push the
+  branch. No template is seeded; the local project is pushed. The chosen subdomain/name is saved
+  back into the project's environment.
 
   If the project's local compose files or `.env` show a database, **Create PostgreSQL database**
   is preselected; you can override it. The dialog then lists the server's dated backup sets
   (`site-db-backups list`) and lets you pick a `pg-*.dump` to import into the new database before
-  the push (`site-db-import`). The import first clears objects the template deploy created, so
+  the push (`site-db-import`). The import first clears objects in the new empty database, so
   the dump's schema and data are restored. The newest dump is selected by default; **No backup
   (empty database)** is also available. KMyServer only offers PostgreSQL — a MariaDB project needs
   a separate migration. A failed import stops the flow: the site and DB were created, but nothing
@@ -82,7 +88,9 @@ command — every button sends a fixed argument list over SSH, shows the command
 and shows the exit code. A non-zero exit is always visible.
 
 - **Server:** the status pane itself has no refresh button; use the global **Refresh** button in
-  the top bar. On a KMyServer you can also run a backup, send a test mail, or open the add-site
+  the top bar. A single project's **Refresh project** button rechecks that project and its own
+  servers without rechecking every project. On a KMyServer you can also run a backup, send a test
+  mail, or open the add-site
   wizard already switched to **New on KMyServer** with this server selected. The Plesk pane has no
   buttons: it shows the Plesk version, per-domain checks and recent panel log errors.
 - **Each site:** the actions above, from the site's card in the project list. Plesk has none.

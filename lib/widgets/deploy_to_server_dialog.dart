@@ -96,8 +96,6 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
   late final name =
       TextEditingController(text: suggestedSiteName(widget.site.name));
   late final subdomain = TextEditingController(text: widget.subdomain);
-  late final template =
-      TextEditingController(text: suggestedTemplate(widget.remotes) ?? '');
 
   /// Prefilled from the project's local configuration, but overridable here.
   late bool createDb = widget.dbDetected;
@@ -115,7 +113,7 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
 
   @override
   void dispose() {
-    for (final controller in [name, subdomain, template, scroll]) {
+    for (final controller in [name, subdomain, scroll]) {
       controller.dispose();
     }
     super.dispose();
@@ -152,24 +150,11 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
     }
   }
 
-  /// Use the project's origin (or any other https remote) as site-add's template.
-  static String? suggestedTemplate(List<(String, String)> remotes) {
-    for (final (remote, url) in remotes) {
-      if (remote == 'origin' && NewSite.templateError(url) == null) return url;
-    }
-    for (final (_, url) in remotes) {
-      if (NewSite.templateError(url) == null) return url;
-    }
-    return null;
-  }
-
   List<String> get siteArgs => widget.server.sshArgs('root', [
         '/usr/local/sbin/site-add',
         name.text.trim(),
         '--domain',
         widget.server.siteDomain(subdomain.text.trim()),
-        '--template',
-        template.text.trim(),
         if (createDb) ...['--db', 'postgresql'],
       ]);
 
@@ -358,7 +343,7 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
           children: [
             if (stage == _Stage.form) ...[
               const Text(
-                'Creates the site on the server from the project’s git remote, '
+                'Creates the server site without a template, '
                 'then pushes the local branch to it.',
               ),
               const SizedBox(height: 12),
@@ -387,34 +372,9 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
                         border: const OutlineInputBorder(),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: template,
-                      validator: (value) => NewSite.templateError(value ?? ''),
-                      decoration: const InputDecoration(
-                        labelText: 'Template (public https git URL)',
-                        border: OutlineInputBorder(),
-                        helperText: 'site-add deploys this repository first',
-                      ),
-                    ),
                   ],
                 ),
               ),
-              if (widget.remotes.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final (remote, url) in widget.remotes)
-                      ActionChip(
-                        label: Text(remote,
-                            style: monoTextStyle.copyWith(fontSize: 11)),
-                        tooltip: url,
-                        onPressed: () => setState(() => template.text = url),
-                      ),
-                  ],
-                ),
-              ],
               const SizedBox(height: 4),
               CheckboxListTile(
                 value: createDb,

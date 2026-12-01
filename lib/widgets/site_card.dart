@@ -129,7 +129,10 @@ class _SiteCardState extends State<SiteCard> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    SiteActionBar(actions: header, compact: true),
+                    Flexible(
+                      fit: FlexFit.loose,
+                      child: SiteActionBar(actions: header, compact: true),
+                    ),
                     if (widget.site.repoStatus != null) ...[
                       const SizedBox(width: 4),
                       _Actions(

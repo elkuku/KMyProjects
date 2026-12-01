@@ -144,10 +144,13 @@ class _ServerFormState extends State<_ServerForm> {
   // Editing an old server converts its domain suffix and port into one base URL.
   late final baseUrl =
       TextEditingController(text: widget.server?.effectiveBaseUrl ?? '');
+  late bool isVm = widget.server?.isVm ?? false;
+  late final vmScript = TextEditingController(
+      text: widget.server?.vmScript ?? Server.defaultVmScript);
 
   @override
   void dispose() {
-    for (final c in [name, remote, host, port, baseUrl, healthHost]) {
+    for (final c in [name, remote, host, port, baseUrl, healthHost, vmScript]) {
       c.dispose();
     }
     super.dispose();
@@ -165,6 +168,10 @@ class _ServerFormState extends State<_ServerForm> {
       baseUrl: baseUrl.text.trim(),
       healthKind: healthKind,
       healthSshHost: plesk ? healthHost.text.trim() : '',
+      isVm: !plesk && isVm,
+      vmScript: vmScript.text.trim().isEmpty
+          ? Server.defaultVmScript
+          : vmScript.text.trim(),
     ));
   }
 
@@ -236,6 +243,31 @@ class _ServerFormState extends State<_ServerForm> {
                 ],
               ),
               const SizedBox(height: 16),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: isVm,
+                title: const Text('Local VM'),
+                subtitle: const Text(
+                    'Show Start VM; runs only <vm script> start, no stop/reset/ssh'),
+                onChanged: healthKind == ServerHealthKind.plesk
+                    ? null
+                    : (value) => setState(() => isVm = value ?? false),
+              ),
+              if (isVm) ...[
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: vmScript,
+                  decoration: const InputDecoration(
+                    labelText: 'VM script',
+                    hintText: Server.defaultVmScript,
+                    helperText: 'Local executable; fixed "start" argument only',
+                  ),
+                  validator: (text) => (text ?? '').trim().isEmpty
+                      ? 'Enter the VM script'
+                      : null,
+                ),
+              ],
+              const SizedBox(height: 16),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Health check (read-only):'),
@@ -255,7 +287,10 @@ class _ServerFormState extends State<_ServerForm> {
                 ],
                 onChanged: (value) => setState(() {
                   healthKind = value ?? ServerHealthKind.none;
-                  if (healthKind == ServerHealthKind.plesk) host.clear();
+                  if (healthKind == ServerHealthKind.plesk) {
+                    host.clear();
+                    isVm = false;
+                  }
                 }),
               ),
               if (healthKind == ServerHealthKind.plesk) ...[

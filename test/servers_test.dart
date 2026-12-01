@@ -505,6 +505,9 @@ void main() {
       await tester.enterText(
           find.widgetWithText(TextFormField, 'Server base URL'),
           'https://example.com');
+      await tester.ensureVisible(
+          find.byType(DropdownButtonFormField<ServerHealthKind>));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<ServerHealthKind>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Plesk').last);

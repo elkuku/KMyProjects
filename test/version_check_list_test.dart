@@ -118,8 +118,13 @@ class _Preferences extends Preferences {
 }
 
 class _Settings extends Settings {
+  _Settings([this.sites = const []]);
+
+  final List<Site> sites;
+
   @override
-  Future<List<Site>> readSettings() async => [site, secondSite];
+  Future<List<Site>> readSettings() async =>
+      sites.isEmpty ? [site, secondSite] : sites;
 }
 
 ServerHealth sampleHealth() => ServerHealth.fromJson({
@@ -168,7 +173,10 @@ Future<void> showApp(WidgetTester tester,
     {Future<VersionReport> Function()? check,
     VersionReport? initialReport,
     bool autoVersionCheck = true,
-    bool settle = true}) async {
+    bool settle = true,
+    List<Site>? sites,
+    CheckVersions? checkVersions,
+    Future<ServerHealth> Function(Server server)? fetchServerHealth}) async {
   tester.view.physicalSize = const Size(1200, 1800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -179,15 +187,16 @@ Future<void> showApp(WidgetTester tester,
     initialVersionReport: initialReport,
     autoVersionCheck: autoVersionCheck,
     services: AppServices(
-      settings: _Settings(),
+      settings: _Settings(sites ?? const []),
       fetchInfo: (_) async =>
           const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
       checkRepo: (_, __) async =>
           const RepoStatus(branch: 'master', uncommitted: 0),
       readLocal: (_) async => throw Exception('none'),
       openInTargets: const [],
-      fetchServerHealth: (_) async => sampleHealth(),
-      checkVersions: (_, __, {onProjectChecked}) => runCheck(),
+      fetchServerHealth: fetchServerHealth ?? ((_) async => sampleHealth()),
+      checkVersions:
+          checkVersions ?? ((_, __, {onProjectChecked}) => runCheck()),
     ),
   ));
   if (settle) {
@@ -337,5 +346,63 @@ void main() {
         find.textContaining('Version check failed: composer is not installed'),
         findsOneWidget);
     expect(find.text('URGENT: 2 issues'), findsOneWidget);
+  });
+
+  testWidgets('project refresh checks only that project and its servers',
+      (tester) async {
+    final checkedSites = <List<Site>>[];
+    var healthChecks = 0;
+    final refreshSite = Site(
+      name: '4E Ecuador',
+      repoPath: '~/repos/4e-website',
+      githubRepo: 'https://github.com/elkuku/4e-website',
+      targets: [
+        SiteTarget(
+          name: 'prod',
+          server: plesk.name,
+          subdomain: '4e',
+          deployRemote: 'prod',
+        ),
+      ],
+    );
+
+    VersionReport reportFor(List<Site> sites) {
+      final names = sites
+          .map(
+              (site) => site.displayName.isEmpty ? site.name : site.displayName)
+          .toSet();
+      final base = report();
+      return VersionReport(
+        generatedAt: base.generatedAt,
+        server: base.server,
+        projects: base.projects.where((p) => names.contains(p.name)).toList(),
+      );
+    }
+
+    await showApp(
+      tester,
+      sites: [refreshSite, secondSite],
+      checkVersions: (sites, server, {onProjectChecked}) async {
+        checkedSites.add(List.of(sites));
+        return reportFor(sites);
+      },
+      fetchServerHealth: (server) async {
+        healthChecks++;
+        return sampleHealth();
+      },
+    );
+
+    expect(find.byTooltip('Refresh project'), findsNWidgets(2));
+    final healthBefore = healthChecks;
+    final checksBefore = checkedSites.length;
+
+    await tester.tap(find.byTooltip('Refresh project').first);
+    await tester.pumpAndSettle();
+
+    expect(checkedSites.length, checksBefore + 1);
+    expect(checkedSites.last, hasLength(1));
+    expect(checkedSites.last.single.name, refreshSite.name);
+    expect(healthChecks, healthBefore + 1);
+    expect(find.text('KGPSDiary'), findsOneWidget);
   });
 }

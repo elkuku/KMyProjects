@@ -63,7 +63,10 @@ recognized from its scheme (without a version). No credential value is stored in
 ### Version and security check
 
 The read-only check runs once on startup, again on a server switch and whenever **Refresh** (⟳) is
-pressed. Its result is part of this window, not a separate screen:
+pressed. Every project row also has a compact **Refresh project** (⟳) button: it rechecks server
+health for that project's own servers and runs the read-only version/security check for only that
+project, keeping other projects' cached results. Its result is part of this window, not a separate
+screen:
 
 - a summary card in the left pane shows the selected server's PHP CLI/FPM versions and apt update
   candidates; candidates from a `-security` origin are marked **URGENT**. Plesk version, OS and

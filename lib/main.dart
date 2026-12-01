@@ -381,6 +381,7 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _runVersionCheck({
     bool force = false,
     bool serverSwitch = false,
+    List<Site>? checkedOverride,
   }) async {
     final active = _active;
     final previous = versionReport;
@@ -393,11 +394,12 @@ class _MyHomePageState extends State<MyHomePage> {
 
     final reuseProjects =
         serverSwitch && !force && previous != null && _fresh(_versionCheckAt);
-    final checked = serverSwitch
-        ? reuseProjects || active == null
-            ? const <Site>[]
-            : sites.where((site) => _deployedOn(site, active)).toList()
-        : sites;
+    final checked = checkedOverride ??
+        (serverSwitch
+            ? reuseProjects || active == null
+                ? const <Site>[]
+                : sites.where((site) => _deployedOn(site, active)).toList()
+            : sites);
 
     if (mounted) {
       setState(() {
@@ -425,9 +427,10 @@ class _MyHomePageState extends State<MyHomePage> {
           });
         },
       );
-      final report = serverSwitch && previous != null
-          ? _mergeVersionReport(fresh, checked, previous)
-          : fresh;
+      final report =
+          (serverSwitch || checkedOverride != null) && previous != null
+              ? _mergeVersionReport(fresh, checked, previous)
+              : fresh;
       if (mounted) {
         setState(() {
           _versionCheckAt = DateTime.now();
@@ -445,6 +448,32 @@ class _MyHomePageState extends State<MyHomePage> {
           }
         });
       }
+    }
+  }
+
+  /// Refreshes only [info]: server health for its own servers, then the
+  /// read-only version/security check for just this project. Other projects'
+  /// cached results are kept.
+  Future<void> _refreshProject(SiteInfo info) async {
+    final site = info.site;
+    if (site == null || info.refreshing) return;
+
+    final projectServers = _healthServers
+        .where((server) => _targetForServer(info, server) != null)
+        .toList();
+
+    if (mounted) setState(() => info.refreshing = true);
+    try {
+      await Future.wait([
+        for (final server in projectServers) _reloadHealth(only: server),
+        _runVersionCheck(
+          force: true,
+          serverSwitch: true,
+          checkedOverride: [site],
+        ),
+      ]);
+    } finally {
+      if (mounted) setState(() => info.refreshing = false);
     }
   }
 
@@ -550,6 +579,24 @@ class _MyHomePageState extends State<MyHomePage> {
     return target != null && _sameTarget(target, health);
   }
 
+  /// Avoid listing a server site twice when the local project has no explicit
+  /// target on that server but its repo/name clearly is the same project.
+  bool _sameProject(SiteInfo info, SiteHealth health) {
+    String key(String value) =>
+        value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final serverName = key(health.name);
+    final serverDomain = key(health.domain.split('.').first);
+    final localName = key(info.name);
+    final repoName = info.repoPath == null || info.repoPath!.isEmpty
+        ? ''
+        : key(info.repoPath!.split(RegExp(r'[/\\]')).last);
+    return serverName.isNotEmpty &&
+        (serverName == localName ||
+            serverName == repoName ||
+            serverDomain == localName ||
+            serverDomain == repoName);
+  }
+
   SiteHealth? _healthFor(Server server, SiteInfo info) {
     for (final health in _siteHealth[server.name] ?? const <SiteHealth>[]) {
       if (_matchesOn(server, info, health)) return health;
@@ -589,10 +636,36 @@ class _MyHomePageState extends State<MyHomePage> {
       run: services.run,
     );
     if (!mounted || !done) return;
+    if (action.id == 'remove') await _forgetServerSite(server, health);
     if (action.risk != ServerActionRisk.read) {
-      loadInfos();
-      _reloadHealth();
+      await Future.wait([
+        loadInfos(),
+        _reloadHealth(),
+      ]);
     }
+  }
+
+  /// A removed KMyServer site is no longer an environment on this server. Keep
+  /// the local project, but detach that target so Deploy to server returns.
+  Future<void> _forgetServerSite(Server server, SiteHealth health) async {
+    final info =
+        siteInfos.where((info) => _matchesOn(server, info, health)).firstOrNull;
+    if (info == null || info.site == null) return;
+
+    final targets = [
+      for (final target in info.site!.targets)
+        if (target.server == server.name && _sameTarget(target, health))
+          SiteTarget(
+            name: target.name,
+            server: '',
+            url: _targetUrl(target),
+            deployRemote: SiteTarget.noDeploy,
+          )
+        else
+          target,
+    ];
+    _storeTargets(info, targets);
+    await _save();
   }
 
   /// Runs the project's fixed local `bin/start` or `bin/stop` script.
@@ -966,6 +1039,11 @@ class _MyHomePageState extends State<MyHomePage> {
         healthServers.length > 1 ? '$base on ${server.name}…' : '$base…';
 
     final actions = <SiteRowAction>[
+      SiteRowAction(
+        Icons.refresh,
+        'Refresh project',
+        info.refreshing ? null : () => _refreshProject(info),
+      ),
       SiteRowAction(Icons.edit_outlined, 'Edit…', () => _editSite(index)),
       SiteRowAction(Icons.layers_outlined, 'Environments…',
           () => _editEnvironments(info)),
@@ -1099,6 +1177,11 @@ class _MyHomePageState extends State<MyHomePage> {
   /// Buttons for a site that exists only on [server]. Nothing about it is written
   /// to the project settings.
   List<SiteRowAction> _serverSiteActions(Server server, SiteHealth health) => [
+        SiteRowAction(
+          Icons.refresh,
+          'Refresh server status',
+          () => _reloadHealth(only: server),
+        ),
         SiteRowAction(
           Icons.list_alt,
           'Releases…',
@@ -1264,7 +1347,8 @@ class _MyHomePageState extends State<MyHomePage> {
     final result = <({Server server, SiteHealth health})>[];
     for (final server in _kmyServers) {
       for (final health in _siteHealth[server.name] ?? const <SiteHealth>[]) {
-        if (!siteInfos.any((info) => _matchesOn(server, info, health))) {
+        if (!siteInfos.any((info) =>
+            _matchesOn(server, info, health) || _sameProject(info, health))) {
           result.add((server: server, health: health));
         }
       }
@@ -1285,6 +1369,7 @@ class _MyHomePageState extends State<MyHomePage> {
         // The status pane already shows Plesk version, OS and update counts, so the
         // card only adds PHP versions and security candidates.
         leading: _versionSummary(),
+        onVmStarted: () => _reloadActiveData(refresh: true),
       );
 
   Widget _versionSummary() =>

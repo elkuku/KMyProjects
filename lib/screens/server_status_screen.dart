@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../support/deployer.dart' show RunFunction;
 import '../support/panel_log.dart';
 import '../support/plural.dart';
+import '../support/repo_status.dart';
 import '../support/server.dart';
 import '../support/server_actions.dart';
 import '../support/server_api.dart';
 import '../support/server_health.dart';
 import '../widgets/server_action_dialog.dart';
+import '../widgets/vm_start_dialog.dart';
 import 'changes_screen.dart' show monoTextStyle;
 
 typedef RunServerAction = Future<bool> Function(ServerAction action);
@@ -35,6 +37,9 @@ class ServerStatusPanel extends StatelessWidget {
   /// leaves it out.
   final Widget? leading;
 
+  /// Called after a local VM starts successfully; falls back to [onReload].
+  final Future<void> Function()? onVmStarted;
+
   const ServerStatusPanel({
     super.key,
     required this.server,
@@ -44,6 +49,7 @@ class ServerStatusPanel extends StatelessWidget {
     this.actions = ServerAction.serverActions,
     this.onNewSite,
     this.leading,
+    this.onVmStarted,
   });
 
   Future<bool> _runAction(BuildContext context, ServerAction action) async {
@@ -76,6 +82,15 @@ class ServerStatusPanel extends StatelessWidget {
             ),
           ],
         ),
+        if (server.isVm) ...[
+          const SizedBox(height: 8),
+          _VmControls(
+            server: server,
+            run: run,
+            onVmStarted: onVmStarted,
+            onReload: onReload,
+          ),
+        ],
         if (leading case final Widget content?) content,
         FutureBuilder<ServerHealth>(
           future: report,
@@ -122,6 +137,93 @@ class ServerStatusPanel extends StatelessWidget {
   }
 }
 
+class _VmControls extends StatefulWidget {
+  final Server server;
+  final RunFunction run;
+  final Future<void> Function()? onVmStarted;
+  final VoidCallback onReload;
+
+  const _VmControls({
+    required this.server,
+    required this.run,
+    required this.onVmStarted,
+    required this.onReload,
+  });
+
+  @override
+  State<_VmControls> createState() => _VmControlsState();
+}
+
+class _VmControlsState extends State<_VmControls> {
+  late Future<bool> _running = _checkVmRunning();
+  bool _busy = false;
+
+  String get _executable => RepoStatus.expandHome(widget.server.vmScript);
+
+  Future<bool> _checkVmRunning() async {
+    final output = <String>[];
+    int code;
+    try {
+      code = await widget.run(
+        _executable,
+        const ['status'],
+        output.add,
+      );
+    } catch (_) {
+      return false;
+    }
+    final text = output.join('\n').toLowerCase();
+    return code == 0 &&
+        !text.contains('not running') &&
+        RegExp(r'(^|\n)\s*running').hasMatch(text);
+  }
+
+  Future<void> _reload() async {
+    setState(() => _running = _checkVmRunning());
+  }
+
+  Future<void> _toggle(bool running) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final done = running
+          ? await showVmStopDialog(context,
+              server: widget.server, run: widget.run)
+          : await showVmStartDialog(context,
+              server: widget.server, run: widget.run);
+      if (!done || !mounted) return;
+      await _reload();
+      if (!mounted) return;
+      if (widget.onVmStarted != null) {
+        await widget.onVmStarted!();
+      } else {
+        widget.onReload();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _running,
+      builder: (context, snapshot) {
+        final running = snapshot.data ?? false;
+        final busy = _busy || !snapshot.hasData;
+        return OutlinedButton.icon(
+          onPressed: busy ? null : () => _toggle(running),
+          icon: Icon(
+            running ? Icons.stop_circle_outlined : Icons.play_circle_outline,
+            size: 18,
+          ),
+          label: Text(running ? 'Stop VM' : 'Start VM'),
+        );
+      },
+    );
+  }
+}
+
 /// Owns the report for the standalone screen and reloads it after a write action.
 class _ServerStatusLoader extends StatefulWidget {
   final Server server;
@@ -129,6 +231,7 @@ class _ServerStatusLoader extends StatefulWidget {
   final RunFunction run;
   final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
+  final Future<void> Function()? onVmStarted;
 
   const _ServerStatusLoader({
     required this.server,
@@ -136,6 +239,7 @@ class _ServerStatusLoader extends StatefulWidget {
     required this.run,
     this.actions = ServerAction.serverActions,
     this.onNewSite,
+    this.onVmStarted,
   });
 
   @override
@@ -171,6 +275,7 @@ class _ServerStatusLoaderState extends State<_ServerStatusLoader> {
         run: widget.run,
         actions: widget.actions,
         onNewSite: widget.onNewSite,
+        onVmStarted: widget.onVmStarted,
       );
 }
 
@@ -181,6 +286,7 @@ class ServerStatusScreen extends StatelessWidget {
   final RunFunction run;
   final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
+  final Future<void> Function()? onVmStarted;
 
   const ServerStatusScreen({
     super.key,
@@ -189,6 +295,7 @@ class ServerStatusScreen extends StatelessWidget {
     required this.run,
     this.actions = ServerAction.serverActions,
     this.onNewSite,
+    this.onVmStarted,
   });
 
   @override
@@ -207,6 +314,7 @@ class ServerStatusScreen extends StatelessWidget {
           run: run,
           actions: actions,
           onNewSite: onNewSite,
+          onVmStarted: onVmStarted,
         ),
       ),
     );

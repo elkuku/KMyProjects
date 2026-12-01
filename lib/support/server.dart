@@ -34,6 +34,14 @@ class Server {
   /// The SSH target for a non-KMyServer health check, e.g. `root@example.com`. No password.
   final String healthSshHost;
 
+  /// Whether this server is a local VM with a fixed startup script. No name matching.
+  final bool isVm;
+
+  /// Local VM startup script; only `<script> start` is ever run, never arbitrary shell.
+  final String vmScript;
+
+  static const defaultVmScript = '~/repos/KMyServer/vm/vm.sh';
+
   const Server({
     required this.name,
     required this.remote,
@@ -44,6 +52,8 @@ class Server {
     this.sitePort,
     this.healthKind = ServerHealthKind.none,
     this.healthSshHost = '',
+    this.isVm = false,
+    this.vmScript = defaultVmScript,
   });
 
   bool get isPlesk => healthKind == ServerHealthKind.plesk;
@@ -170,6 +180,8 @@ class Server {
           ? ServerHealthKind.plesk
           : ServerHealthKind.none,
       healthSshHost: text('healthSshHost'),
+      isVm: json['isVm'] == true,
+      vmScript: text('vmScript').isEmpty ? defaultVmScript : text('vmScript'),
     );
   }
 
@@ -187,6 +199,8 @@ class Server {
         // KMyServer health is implied by sshHost; only Plesk needs an explicit target.
         if (isPlesk) 'healthKind': 'plesk',
         if (healthSshHost.isNotEmpty) 'healthSshHost': healthSshHost,
+        if (isVm) 'isVm': true,
+        if (isVm && vmScript != defaultVmScript) 'vmScript': vmScript,
       };
 
   @override
@@ -200,9 +214,11 @@ class Server {
       other.domainSuffix == domainSuffix &&
       other.sitePort == sitePort &&
       other.healthKind == healthKind &&
-      other.healthSshHost == healthSshHost;
+      other.healthSshHost == healthSshHost &&
+      other.isVm == isVm &&
+      other.vmScript == vmScript;
 
   @override
   int get hashCode => Object.hash(name, remote, sshHost, sshPort, baseUrl,
-      domainSuffix, sitePort, healthKind, healthSshHost);
+      domainSuffix, sitePort, healthKind, healthSshHost, isVm, vmScript);
 }

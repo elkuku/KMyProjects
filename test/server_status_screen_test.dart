@@ -152,6 +152,30 @@ class _PleskPreferences extends _Preferences {
   Future<(List<Server>, String)> readServers() async => ([plesk], 'Plesk');
 }
 
+class _OneRepoOnVm extends Settings {
+  final sites = <Site>[
+    legacySite(
+      name: 'Shop',
+      url: 'https://shop.example.com',
+      repoPath: '~/repos/shop',
+      server: vm.name,
+      deployRemote: vm.remote,
+    ),
+  ];
+
+  @override
+  Future<List<Site>> readSettings() async => sites;
+
+  @override
+  Future<File> writeSettings(List<Site> sites) async {
+    final updated = List<Site>.of(sites);
+    this.sites
+      ..clear()
+      ..addAll(updated);
+    return File('/dev/null');
+  }
+}
+
 class _NoSites extends Settings {
   @override
   Future<List<Site>> readSettings() async => [];
@@ -389,8 +413,8 @@ void main() {
     expect(
         find.byWidgetPredicate((widget) =>
             widget is Tooltip &&
-            (widget.message ?? '').contains(
-                'starter.localhost: not reachable (HTTP 0)')),
+            (widget.message ?? '')
+                .contains('starter.localhost: not reachable (HTTP 0)')),
         findsOneWidget);
     await tester.tap(find.byTooltip('Show details').last);
     await tester.pumpAndSettle();
@@ -506,6 +530,7 @@ void main() {
     await tapRowButton(tester, 'Shop', 'Deploy to Test VM…', expand: true);
 
     expect(find.text('shop'), findsWidgets);
+    expect(find.text('Template (public https git URL)'), findsNothing);
     await tester.tap(find.text('Create and deploy'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Deploy'));
@@ -518,10 +543,9 @@ void main() {
       '/usr/local/sbin/site-add',
       'shop',
       '--domain',
-      'shop.example.com',
-      '--template',
-      'https://github.com/elkuku/shop.git'
+      'shop.example.com'
     ]);
+    expect(calls[0], isNot(contains('--template')));
     expect(calls[1], [
       '-C',
       RepoStatus.expandHome('~/repos/shop'),
@@ -613,8 +637,6 @@ void main() {
       'shop',
       '--domain',
       'shop.example.com',
-      '--template',
-      'https://github.com/elkuku/shop.git',
       '--db',
       'postgresql',
     ]);
@@ -762,5 +784,81 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
     await tester.pumpAndSettle();
     expect(find.text('shop is live on Test VM'), findsOneWidget);
+  });
+
+  testWidgets(
+      'removing a server site clears stale state and offers deploy again',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    var removed = false;
+    final health = _json(healthy: true);
+    final serverSite = {
+      'name': 'shop',
+      'domain': 'shop.example.com',
+      'http': 200,
+      'certificateDays': null,
+      'issuer': '',
+      'release': '',
+      'revision': '',
+      'deploy': {'state': 'ok', 'when': ''},
+      'critical24h': 0,
+      'lastCritical': null,
+      'problems': <String>[],
+    };
+
+    await tester.pumpWidget(MyApp(
+      preferences: _Preferences(),
+      services: AppServices(
+        settings: _OneRepoOnVm(),
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => throw Exception('none'),
+        openInTargets: const [],
+        listRemotes: (_) async => const [],
+        fetchServerHealth: (_) async => ServerHealth.fromJson({
+          ...health,
+          'sites': removed ? <dynamic>[] : [serverSite],
+        }),
+        run: (_, arguments, onOutput, {workingDirectory}) async {
+          if (arguments.any((arg) => arg == '/usr/local/sbin/site-remove') &&
+              arguments.contains('--yes')) {
+            removed = true;
+          }
+          onOutput('ok');
+          return 0;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tapRowButton(tester, 'Shop', 'Remove site on Test VM…', expand: true);
+    await tester.tap(find.text('Show dry run'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Type shop to confirm'), 'shop');
+    await tester.pump();
+    expect(find.text('Type shop to confirm'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Remove site'))
+            .onPressed,
+        isNotNull);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove site'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Shop'), findsOneWidget);
+    expect(
+        find.textContaining('not in the projects (temporary)'), findsNothing);
+    expect(find.byTooltip('Deploy this project to Test VM…'), findsOneWidget);
+    await expandRow(tester, 'Shop');
+    expect(find.byTooltip('Deploy to Test VM…'), findsOneWidget);
   });
 }

@@ -60,6 +60,10 @@ class SiteInfo {
   /// this row shows the small spinner; the rest of the list stays usable.
   bool versionChecking = false;
 
+  /// True while this row's own health + version refresh is running. The row's
+  /// refresh button is disabled; other rows stay usable.
+  bool refreshing = false;
+
   /// Whether this project has an environment on the selected server. null in
   /// "Each site's own deploy remote" mode, where no server is singled out.
   final bool? onSelectedServer;
