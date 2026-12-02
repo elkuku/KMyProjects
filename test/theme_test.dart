@@ -43,6 +43,35 @@ void main() {
     expect(nextThemeMode(ThemeMode.dark), ThemeMode.system);
   });
 
+  testWidgets('the bottom message is light yellow in light and dark mode',
+      (tester) async {
+    Future<Color?> backgroundColorIn(ThemeMode mode) async {
+      await tester.pumpWidget(MyApp(
+          preferences: _RecordingPreferences(initial: mode),
+          services: _services()));
+      await tester.pumpAndSettle();
+      return Theme.of(tester.element(find.byType(Scaffold)))
+          .snackBarTheme
+          .backgroundColor;
+    }
+
+    expect(await backgroundColorIn(ThemeMode.light), const Color(0xFFFFF9C4));
+    expect(await backgroundColorIn(ThemeMode.dark), const Color(0xFFFFF9C4));
+
+    // Dark text keeps the light yellow readable in both modes.
+    await tester.pumpWidget(MyApp(
+        preferences: _RecordingPreferences(initial: ThemeMode.dark),
+        services: _services()));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(find.byType(Scaffold)))
+          .snackBarTheme
+          .contentTextStyle
+          ?.color,
+      const Color(0xFF212121),
+    );
+  });
+
   testWidgets('the app bar button switches and saves the theme',
       (tester) async {
     final recording = _RecordingPreferences();

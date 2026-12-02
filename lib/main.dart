@@ -150,6 +150,14 @@ class _MyAppState extends State<MyApp> {
                 textStyle: TextStyle(color: _colorScheme(brightness).onSurface),
               )
             : null,
+        // The brief message at the bottom after an action: Material 3 renders it
+        // in inverse colors, which is hard to read in dark mode. Light yellow
+        // with dark text in both modes instead.
+        snackBarTheme: const SnackBarThemeData(
+          backgroundColor: Color(0xFFFFF9C4),
+          contentTextStyle: TextStyle(color: Color(0xFF212121)),
+          actionTextColor: Color(0xFF1B5E20),
+        ),
       );
 
   static ColorScheme _colorScheme(Brightness brightness) =>
