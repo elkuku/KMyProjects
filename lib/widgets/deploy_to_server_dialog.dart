@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../screens/changes_screen.dart' show monoTextStyle;
 import '../support/db_backup.dart' show DbDumpChoice, ServerDbBackups;
 import '../support/deployer.dart' show PushFunction, RunFunction;
+import '../support/local_backups.dart';
 import '../support/repo_status.dart';
 import '../support/server.dart';
 import '../support/site_creator.dart' show NewSite;
@@ -31,6 +32,7 @@ Future<DeployToServerResult?> showDeployToServerDialog(
   bool dbDetected = false,
   required RunFunction run,
   required PushFunction push,
+  Future<List<LocalDbDump>> Function(String name)? findLocalDumps,
 }) =>
     showDialog<DeployToServerResult>(
       context: context,
@@ -45,6 +47,7 @@ Future<DeployToServerResult?> showDeployToServerDialog(
         dbDetected: dbDetected,
         run: run,
         push: push,
+        findLocalDumps: findLocalDumps,
       ),
     );
 
@@ -72,6 +75,10 @@ class DeployToServerDialog extends StatefulWidget {
   final RunFunction run;
   final PushFunction push;
 
+  /// The project's dumps in the workstation's local backup folder, by database
+  /// name; null when local backups are not offered.
+  final Future<List<LocalDbDump>> Function(String name)? findLocalDumps;
+
   const DeployToServerDialog({
     super.key,
     required this.server,
@@ -83,6 +90,7 @@ class DeployToServerDialog extends StatefulWidget {
     this.dbDetected = false,
     required this.run,
     required this.push,
+    this.findLocalDumps,
   });
 
   @override
@@ -100,6 +108,11 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
   /// Prefilled from the project's local configuration, but overridable here.
   late bool createDb = widget.dbDetected;
   List<DbDumpChoice> dumps = const [];
+
+  /// Local dumps of [localName]; their dropdown value is `local:<path>`.
+  List<LocalDbDump> localDumps = const [];
+  static const _local = 'local:';
+
   String selectedDump = '';
   bool loadingDumps = false;
   String? dumpsError;
@@ -122,7 +135,51 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
   @override
   void initState() {
     super.initState();
-    if (createDb) _loadDumps();
+    if (createDb) {
+      _loadDumps();
+      _loadLocalDumps();
+    }
+  }
+
+  /// The database name in the local backups: the project's backup database name,
+  /// or else the site name on the server.
+  String get localName {
+    final configured = widget.site.site?.backupDb.trim() ?? '';
+    return configured.isNotEmpty ? configured : name.text.trim();
+  }
+
+  Future<void> _loadLocalDumps() async {
+    final find = widget.findLocalDumps;
+    if (find == null) return;
+    final wanted = localName;
+    List<LocalDbDump> found;
+    try {
+      found = await find(wanted);
+    } catch (_) {
+      found = const [];
+    }
+    if (!mounted || wanted != localName) return;
+    setState(() {
+      localDumps = found;
+      // A local choice that no longer belongs to this name is dropped.
+      if (selectedDump.startsWith(_local) && selectedLocal == null) {
+        selectedDump = DbDumpChoice.defaultFor(dumps, name.text)?.path ?? '';
+      }
+    });
+  }
+
+  /// The chosen local dump, if the selection is one of [localDumps].
+  LocalDbDump? get selectedLocal {
+    if (!selectedDump.startsWith(_local)) return null;
+    final path = selectedDump.substring(_local.length);
+    return localDumps.where((dump) => dump.path == path).firstOrNull;
+  }
+
+  /// `rsync` arguments uploading the chosen local dump, or null.
+  List<String>? get uploadArgs {
+    final local = selectedLocal;
+    if (!createDb || local == null) return null;
+    return LocalDbBackups.uploadArgs(widget.server, local);
   }
 
   /// Reads the dated backup sets already on this server. This is read-only; the
@@ -137,7 +194,9 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
       if (!mounted) return;
       setState(() {
         dumps = found;
-        selectedDump = found.isEmpty ? '' : found.first.path;
+        // Only the site's own newest dump is preselected; otherwise the new
+        // database stays empty unless the user picks a backup.
+        selectedDump = DbDumpChoice.defaultFor(found, name.text)?.path ?? '';
         loadingDumps = false;
       });
     } catch (e) {
@@ -158,9 +217,21 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
         if (createDb) ...['--db', 'postgresql'],
       ]);
 
+  /// Only this site's own backups (`pg-<site name>.dump`) are offered.
+  List<DbDumpChoice> get siteDumps => DbDumpChoice.forSite(dumps, name.text);
+
   /// Null when no backup dump is selected: site-add leaves the new database empty.
+  /// A dump that does not belong to the site is never imported.
   List<String>? get importArgs {
     if (!createDb || selectedDump.isEmpty) return null;
+    if (selectedLocal case final local?) {
+      return widget.server.sshArgs('root', [
+        '/usr/local/sbin/site-db-import',
+        name.text.trim(),
+        local.uploadPath,
+      ]);
+    }
+    if (!siteDumps.any((dump) => dump.path == selectedDump)) return null;
     return widget.server.sshArgs('root', [
       '/usr/local/sbin/site-db-import',
       name.text.trim(),
@@ -245,6 +316,26 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
 
       // The database is still empty here. Import the chosen dump before the push,
       // so a failed restore stops the flow instead of deploying onto a wrong DB.
+      final upload = uploadArgs;
+      if (upload != null) {
+        exitCode = await widget.run('rsync', upload, _log);
+        if (exitCode != 0) {
+          if (mounted) {
+            result = (
+              siteName: siteName,
+              subdomain: subdomain.text.trim(),
+              pushed: false,
+              error: 'Uploading the local backup failed (exit $exitCode): '
+                  'the site and its database were created, but nothing was deployed',
+            );
+            setState(() {
+              error = result!.error;
+              stage = _Stage.failed;
+            });
+          }
+          return;
+        }
+      }
       final import = importArgs;
       if (import != null) {
         exitCode = await widget.run('ssh', import, _log);
@@ -311,6 +402,28 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
     }
   }
 
+  String get _noBackupsHint {
+    final site = name.text.trim();
+    if (widget.findLocalDumps == null) {
+      return 'No backups of $site on this server';
+    }
+    return localName == site
+        ? 'No backups of $site on this server or on this computer'
+        : 'No backups of $site on this server, or of $localName on this computer';
+  }
+
+  /// A disabled entry naming the group of backups below it.
+  DropdownMenuItem<String> _groupHeader(
+          BuildContext context, String text, String value) =>
+      DropdownMenuItem(
+        value: value,
+        enabled: false,
+        child: Text(text,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+                fontWeight: FontWeight.w600)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -354,6 +467,12 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
                     TextFormField(
                       controller: name,
                       validator: (value) => NewSite.nameError(value ?? ''),
+                      // A new name has its own backups: preselect its newest one.
+                      onChanged: (value) {
+                        setState(() => selectedDump =
+                            DbDumpChoice.defaultFor(dumps, value)?.path ?? '');
+                        if (createDb) _loadLocalDumps();
+                      },
                       decoration: const InputDecoration(
                         labelText: 'Site name on the server',
                         border: OutlineInputBorder(),
@@ -387,6 +506,7 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
                         if (createDb && dumps.isEmpty && dumpsError == null) {
                           _loadDumps();
                         }
+                        if (createDb) _loadLocalDumps();
                       },
                 title: const Text('Create PostgreSQL database'),
                 subtitle: Text(widget.dbDetected
@@ -403,25 +523,41 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
                   Text(dumpsError!,
                       style: TextStyle(color: theme.colorScheme.error)),
                 DropdownButtonFormField<String>(
-                  // A new key when the list arrives makes initialValue follow the
-                  // newest dump; later user choices keep the same form field.
-                  key: ValueKey(dumps.isEmpty ? 'empty' : dumps.first.path),
+                  // A new key when the list arrives or the site name changes makes
+                  // initialValue follow the default dump; later user choices keep
+                  // the same form field.
+                  key: ValueKey(
+                      '${name.text.trim()}|${dumps.isEmpty ? 'empty' : 'loaded'}'),
                   initialValue: selectedDump,
                   isExpanded: true,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Import a backup',
-                    helperText:
-                        'Restored into the new database before the deploy',
-                    border: OutlineInputBorder(),
+                    helperText: siteDumps.isEmpty &&
+                            localDumps.isEmpty &&
+                            !loadingDumps
+                        ? _noBackupsHint
+                        : selectedLocal != null
+                            ? 'Uploaded to the server, then restored into the new database'
+                            : 'Restored into the new database before the deploy',
+                    border: const OutlineInputBorder(),
                   ),
                   items: [
                     const DropdownMenuItem(
                       value: '',
                       child: Text('No backup (empty database)'),
                     ),
-                    for (final dump in dumps)
+                    if (siteDumps.isNotEmpty && localDumps.isNotEmpty)
+                      _groupHeader(context, 'On the server', 'group:server'),
+                    for (final dump in siteDumps)
                       DropdownMenuItem(
                         value: dump.path,
+                        child: Text(dump.label),
+                      ),
+                    if (localDumps.isNotEmpty)
+                      _groupHeader(context, 'On this computer', 'group:local'),
+                    for (final dump in localDumps)
+                      DropdownMenuItem(
+                        value: '$_local${dump.path}',
                         child: Text(dump.label),
                       ),
                   ],
@@ -436,6 +572,8 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
                   'ssh ${siteArgs.join(' ')}',
                   if (remoteCommand case final command?)
                     '${command.executable} ${command.arguments.join(' ')}',
+                  if (uploadArgs case final command?)
+                    'rsync ${command.map((a) => a.contains(' ') ? "'$a'" : a).join(' ')}',
                   if (importArgs case final command?)
                     'ssh ${command.join(' ')}',
                   'git push ${widget.server.remote} ${widget.status.branch}',

@@ -60,7 +60,7 @@ void main() {
       expect(find.textContaining('Failed with exit 3.'), findsOneWidget);
     });
 
-    testWidgets('site-remove shows the dry run and needs a typed name',
+    testWidgets('site-remove shows the dry run, then removes in one click',
         (tester) async {
       final calls = <List<String>>[];
       await showDialog_(tester, ServerAction.remove, (_, arguments, onOutput,
@@ -81,25 +81,15 @@ void main() {
       ]);
       expect(find.textContaining('would remove starter'), findsOneWidget);
 
+      // No typed name and no second database confirmation: the dry run is the check.
+      expect(find.byType(TextField), findsNothing);
       final remove = find.ancestor(
           of: find.text('Remove site'), matching: find.byType(FilledButton));
-      expect(tester.widget<FilledButton>(remove).onPressed, isNull);
-      await tester.enterText(find.byType(TextField), 'starter');
-      await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(remove).onPressed, isNotNull);
 
-      await tester.tap(find.byType(Checkbox).at(0));
+      await tester.tap(find.byType(Checkbox));
       await tester.pumpAndSettle();
-      // The database option needs a second confirmation, not just the typed site name.
-      expect(
-          tester
-              .widget<FilledButton>(find.ancestor(
-                  of: find.text('Remove and drop DB'),
-                  matching: find.byType(FilledButton)))
-              .onPressed,
-          isNull);
-      await tester.tap(find.byType(Checkbox).at(1));
-      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), findsOneWidget);
       await tester.tap(find.text('Remove and drop DB'));
       await tester.pumpAndSettle();
 

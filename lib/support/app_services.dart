@@ -1,3 +1,5 @@
+import 'local_backups.dart';
+import 'project_id_check.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -72,6 +74,13 @@ class AppServices {
   /// a dev site that deploys from it is behind.
   final Future<DateTime?> Function(String repoPath) upstreamTime;
 
+  /// Checks and fixes each local project's committed `project_id`.
+  final ProjectIdCheck projectIds;
+
+  /// A database's dumps in the local backup folder (folder, database name).
+  final Future<List<LocalDbDump>> Function(String folder, String name)
+      findLocalDumps;
+
   AppServices({
     Settings? settings,
     Future<SystemInfo> Function(String url)? fetchInfo,
@@ -92,6 +101,9 @@ class AppServices {
     site_dialog.PickFolder? pickFolder,
     GitHubRepoLookup? listGitHubRepos,
     Future<DateTime?> Function(String repoPath)? upstreamTime,
+    ProjectIdCheck? projectIds,
+    Future<List<LocalDbDump>> Function(String folder, String name)?
+        findLocalDumps,
   })  : settings = settings ?? Settings(),
         fetchInfo = fetchInfo ?? fetchSystemInfo,
         checkRepo = checkRepo ??
@@ -114,7 +126,9 @@ class AppServices {
         openInTargets = openInTargets ?? OpenInTarget.available(),
         pickFolder = pickFolder ?? site_dialog.pickFolder,
         listGitHubRepos = listGitHubRepos ?? lookupGitHubRepos,
-        upstreamTime = upstreamTime ?? RepoStatus.upstreamCommitTime;
+        upstreamTime = upstreamTime ?? RepoStatus.upstreamCommitTime,
+        projectIds = projectIds ?? const ProjectIdCheck(),
+        findLocalDumps = findLocalDumps ?? LocalDbBackups.find;
 
   /// Local development servers (Caddy's local CA on the test VM, the Symfony CLI) use their
   /// own certificates. They are accepted for loopback addresses only, which never leave

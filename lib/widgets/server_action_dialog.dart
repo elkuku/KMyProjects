@@ -51,16 +51,13 @@ class ServerActionDialog extends StatefulWidget {
 class _ServerActionDialogState extends State<ServerActionDialog> {
   _Stage stage = _Stage.confirm;
   final List<String> output = [];
-  final TextEditingController typed = TextEditingController();
   final ScrollController scroll = ScrollController();
   int exitCode = 0;
   bool dropDb = false;
-  bool dropConfirmed = false;
   bool showRaw = true;
 
   @override
   void dispose() {
-    typed.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -206,34 +203,15 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
                   ),
                 ),
               if (stage == _Stage.dryRun) ...[
-                TextField(
-                  controller: typed,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: 'Type ${widget.siteName} to confirm',
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
                 CheckboxListTile(
                   value: dropDb,
-                  onChanged: (value) => setState(() {
-                    dropDb = value ?? false;
-                    if (!dropDb) dropConfirmed = false;
-                  }),
+                  onChanged: (value) =>
+                      setState(() => dropDb = value ?? false),
                   title: const Text('Also drop the database and its role'),
+                  subtitle: const Text(
+                      'The final backup stays on the server for 14 days.'),
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
-                if (dropDb)
-                  CheckboxListTile(
-                    value: dropConfirmed,
-                    onChanged: (value) =>
-                        setState(() => dropConfirmed = value ?? false),
-                    title:
-                        const Text('Confirm: the database cannot be restored'),
-                    subtitle: const Text(
-                        'The final backup stays on the server for 14 days.'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
               ],
             ],
           ],
@@ -257,10 +235,7 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
               child: const Text('Cancel'),
             ),
             FilledButton.icon(
-              onPressed:
-                  typed.text == widget.siteName && (!dropDb || dropConfirmed)
-                      ? () => _run(confirmed: true, clear: true)
-                      : null,
+              onPressed: () => _run(confirmed: true, clear: true),
               icon: const Icon(Icons.delete_outline),
               label: Text(dropDb ? 'Remove and drop DB' : 'Remove site'),
             ),

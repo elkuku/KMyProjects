@@ -21,7 +21,16 @@ a public project id:
 ```
 
 `project_id` is optional. When a site exposes it, the app compares it with the local project's
-GitHub `owner/repo` id and marks a difference.
+committed `project_id` and marks a difference. The local id comes only from that file; it is
+never derived from the GitHub repository.
+
+The id comes from a `project_id` file in the repository root, containing exactly `owner/repo` and
+committed, so every deploy carries it (a KMyServer reports it in `server-health`, which is how the
+app links a deployed site to its project). The app checks every local project and shows a
+fingerprint badge when the file is missing, malformed, not committed, used by another project, or
+different from the project's GitHub repository. When the GitHub repository is known,
+**Fix project id…** writes its `owner/repo` to the file and commits only that file, after you
+confirm. Nothing is pushed; the next deploy takes it to the servers.
 
 A site without this endpoint, or one that doesn't answer, shows **Not reachable**. With no server
 selected the app does not call this endpoint: only the versions found in the local repository are

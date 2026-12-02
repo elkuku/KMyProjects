@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kmy_projects/main.dart';
 import 'package:kmy_projects/screens/server_status_screen.dart';
+import 'package:kmy_projects/support/local_backups.dart';
 import 'package:kmy_projects/support/app_services.dart';
 import 'package:kmy_projects/support/deployer.dart' show RunFunction;
 import 'package:kmy_projects/support/local_versions.dart';
@@ -212,6 +213,7 @@ class _NoSitesNoWrite extends Settings {
 }
 
 void main() {
+  useCommittedGitHubProjectIds();
   group('server status screen', () {
     testWidgets('shows a healthy host report without a site list',
         (tester) async {
@@ -590,7 +592,8 @@ void main() {
           calls.add(arguments);
           if (arguments.any((arg) => arg.contains('site-db-backups'))) {
             onOutput(
-              '{"sets":[{"date":"2026-11-26","dumps":["pg-old-shop.dump"]}]}',
+              '{"sets":[{"date":"2026-11-27","dumps":["pg-atacames.dump","pg-shop.dump"]},'
+              '{"date":"2026-11-26","dumps":["pg-shop.dump"]}]}',
             );
           } else {
             onOutput('remote: ok');
@@ -610,7 +613,14 @@ void main() {
 
     expect(find.text('Create PostgreSQL database'), findsOneWidget);
     expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
-    expect(find.text('2026-11-26 · pg-old-shop.dump'), findsOneWidget);
+    expect(find.text('2026-11-27 · pg-shop.dump'), findsOneWidget);
+    // Only the site's own backups are listed, newest first.
+    await tester.tap(find.text('Import a backup'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026-11-26 · pg-shop.dump'), findsWidgets);
+    expect(find.text('2026-11-27 · pg-atacames.dump'), findsNothing);
+    await tester.tap(find.text('2026-11-27 · pg-shop.dump').last);
+    await tester.pumpAndSettle();
     expect(find.textContaining('--db postgresql'), findsOneWidget);
     expect(
       find.textContaining('/usr/local/sbin/site-db-import'),
@@ -646,8 +656,191 @@ void main() {
       'root@localhost',
       '/usr/local/sbin/site-db-import',
       'shop',
-      '/var/backups/server/db/2026-11-26/pg-old-shop.dump',
+      '/var/backups/server/db/2026-11-27/pg-shop.dump',
     ]);
+    expect(pushes, [(RepoStatus.expandHome('~/repos/shop'), 'vm', 'master')]);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('shop is live on Test VM'), findsOneWidget);
+  });
+
+  testWidgets('a local backup is listed, uploaded and imported',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final asked = <(String, String)>[];
+    const localDump = LocalDbDump(
+      host: 'server.elkuku.dev',
+      date: '2026-12-01',
+      file: 'pg-shop.dump',
+      path: '/home/me/Backups/server.elkuku.dev/db/2026-12-01/pg-shop.dump',
+    );
+
+    final calls = <List<String>>[];
+    final pushes = <(String, String, String)>[];
+    final health = _json(healthy: true)..['sites'] = [];
+
+    await tester.pumpWidget(MyApp(
+      preferences: _Preferences(),
+      services: AppServices(
+        settings: _OneRepo(),
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => const LocalVersions(dbPlatform: 'postgresql'),
+        openInTargets: const [],
+        listRemotes: (_) async => [
+          ('origin', 'https://github.com/elkuku/shop.git'),
+        ],
+        fetchServerHealth: (_) async => ServerHealth.fromJson(health),
+        run: (_, arguments, onOutput, {workingDirectory}) async {
+          calls.add(arguments);
+          if (arguments.any((arg) => arg.contains('site-db-backups'))) {
+            onOutput(
+              '{"sets":[{"date":"2026-11-27","dumps":["pg-atacames.dump","pg-shop.dump"]},'
+              '{"date":"2026-11-26","dumps":["pg-shop.dump"]}]}',
+            );
+          } else {
+            onOutput('remote: ok');
+          }
+          return 0;
+        },
+        findLocalDumps: (folder, name) async {
+          asked.add((folder, name));
+          return name == 'shop' ? [localDump] : const [];
+        },
+        push: (repoPath, remote, branch, onOutput) async {
+          pushes.add((repoPath, remote, branch));
+          onOutput('remote: ok');
+          return 0;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tapRowButton(tester, 'Shop', 'Deploy to Test VM…', expand: true);
+
+    expect(find.text('Create PostgreSQL database'), findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    // The default stays the server's newest; the local dump is listed apart.
+    expect(find.text('2026-11-27 · pg-shop.dump'), findsOneWidget);
+    expect(asked, [('~/Backups', 'shop')]);
+    await tester.tap(find.text('Import a backup'));
+    await tester.pumpAndSettle();
+    expect(find.text('On the server'), findsOneWidget);
+    expect(find.text('On this computer'), findsOneWidget);
+    await tester.tap(find.text(localDump.label).last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('rsync -e'), findsOneWidget);
+
+    await tester.tap(find.text('Create and deploy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Deploy'));
+    await tester.pumpAndSettle();
+
+    final upload = calls.indexWhere((call) => call.contains(localDump.path));
+    final import = calls
+        .indexWhere((call) => call.contains('/usr/local/sbin/site-db-import'));
+    expect(upload, greaterThan(0));
+    expect(calls[upload], [
+      '-e',
+      'ssh -p 2222',
+      '--mkpath',
+      '--chmod=D700,F600',
+      localDump.path,
+      'root@localhost:/var/backups/site-import/2026-12-01/pg-shop.dump',
+    ]);
+    expect(import, upload + 1);
+    expect(calls[import], [
+      '-p',
+      '2222',
+      'root@localhost',
+      '/usr/local/sbin/site-db-import',
+      'shop',
+      '/var/backups/site-import/2026-12-01/pg-shop.dump',
+    ]);
+    expect(pushes, [(RepoStatus.expandHome('~/repos/shop'), 'vm', 'master')]);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('shop is live on Test VM'), findsOneWidget);
+  });
+
+  testWidgets('another site\'s dump is never listed or preselected',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final calls = <List<String>>[];
+    final pushes = <(String, String, String)>[];
+    final health = _json(healthy: true)..['sites'] = [];
+
+    await tester.pumpWidget(MyApp(
+      preferences: _Preferences(),
+      services: AppServices(
+        settings: _OneRepo(),
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => const LocalVersions(dbPlatform: 'postgresql'),
+        openInTargets: const [],
+        listRemotes: (_) async => [
+          ('origin', 'https://github.com/elkuku/shop.git'),
+        ],
+        fetchServerHealth: (_) async => ServerHealth.fromJson(health),
+        run: (_, arguments, onOutput, {workingDirectory}) async {
+          calls.add(arguments);
+          if (arguments.any((arg) => arg.contains('site-db-backups'))) {
+            onOutput(
+              '{"sets":[{"date":"2026-11-27","dumps":["pg-atacames.dump"]}]}',
+            );
+          } else {
+            onOutput('remote: ok');
+          }
+          return 0;
+        },
+        push: (repoPath, remote, branch, onOutput) async {
+          pushes.add((repoPath, remote, branch));
+          onOutput('remote: ok');
+          return 0;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tapRowButton(tester, 'Shop', 'Deploy to Test VM…', expand: true);
+
+    expect(find.text('Create PostgreSQL database'), findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    // Only another site's dump exists: the new database stays empty by default.
+    expect(find.text('No backup (empty database)'), findsOneWidget);
+    expect(find.text('2026-11-27 · pg-atacames.dump'), findsNothing);
+    expect(find.text('No backups of shop on this server or on this computer'),
+        findsOneWidget);
+    // Opening the selector still offers only the empty database.
+    await tester.tap(find.text('Import a backup'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026-11-27 · pg-atacames.dump'), findsNothing);
+    expect(find.text('No backup (empty database)'), findsWidgets);
+    await tester.tap(find.text('No backup (empty database)').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('--db postgresql'), findsOneWidget);
+    expect(find.textContaining('/usr/local/sbin/site-db-import'), findsNothing);
+
+    await tester.tap(find.text('Create and deploy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Deploy'));
+    await tester.pumpAndSettle();
+
+    expect(
+      calls.any((call) => call.any((arg) => arg.contains('site-db-import'))),
+      isFalse,
+    );
     expect(pushes, [(RepoStatus.expandHome('~/repos/shop'), 'vm', 'master')]);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
@@ -683,7 +876,8 @@ void main() {
           calls.add(arguments);
           if (arguments.any((arg) => arg.contains('site-db-backups'))) {
             onOutput(
-              '{"sets":[{"date":"2026-11-26","dumps":["pg-old-shop.dump"]}]}',
+              '{"sets":[{"date":"2026-11-27","dumps":["pg-atacames.dump","pg-shop.dump"]},'
+              '{"date":"2026-11-26","dumps":["pg-shop.dump"]}]}',
             );
             return 0;
           }
@@ -840,10 +1034,7 @@ void main() {
     await tapRowButton(tester, 'Shop', 'Remove site on Test VM…', expand: true);
     await tester.tap(find.text('Show dry run'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-        find.widgetWithText(TextField, 'Type shop to confirm'), 'shop');
-    await tester.pump();
-    expect(find.text('Type shop to confirm'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
     expect(
         tester
             .widget<FilledButton>(
@@ -862,4 +1053,102 @@ void main() {
     await expandRow(tester, 'Shop');
     expect(find.byTooltip('Deploy to Test VM…'), findsOneWidget);
   });
+
+  testWidgets(
+      'removing a server site deletes its environment, keeping the others',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final settings = _TwoEnvironments();
+    var removed = false;
+    final health = _json(healthy: true);
+    // No project_id on the server: the row is server-only, identified by its
+    // domain, which is unique on the server.
+    final serverSite = {
+      'name': 'shop',
+      'domain': vm.siteDomain('shop'),
+      'http': 200,
+      'certificateDays': null,
+      'issuer': '',
+      'release': '',
+      'revision': '',
+      'deploy': {'state': 'ok', 'when': ''},
+      'critical24h': 0,
+      'lastCritical': null,
+      'problems': <String>[],
+    };
+
+    await tester.pumpWidget(MyApp(
+      preferences: _Preferences(),
+      services: AppServices(
+        settings: settings,
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => throw Exception('none'),
+        openInTargets: const [],
+        listRemotes: (_) async => const [],
+        fetchServerHealth: (_) async => ServerHealth.fromJson({
+          ...health,
+          'sites': removed ? <dynamic>[] : [serverSite],
+        }),
+        run: (_, arguments, onOutput, {workingDirectory}) async {
+          if (arguments.contains('/usr/local/sbin/site-remove') &&
+              arguments.contains('--yes')) {
+            removed = true;
+          }
+          onOutput('ok');
+          return 0;
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tapRowButton(tester, 'shop', 'Remove site…', expand: true);
+    await tester.tap(find.text('Show dry run'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove site'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // The Test VM environment is gone, not left behind detached; Live stays.
+    expect(settings.sites.single.targets, [_liveTarget]);
+    expect(find.byTooltip('Deploy this project to Test VM…'), findsOneWidget);
+  });
+}
+
+const _liveTarget = SiteTarget(name: 'Live', url: 'https://shop.example.org');
+
+class _TwoEnvironments extends Settings {
+  final sites = <Site>[
+    const Site(
+      name: 'Shop',
+      repoPath: '~/repos/shop',
+      githubRepo: 'https://github.com/elkuku/shop',
+      targets: [
+        _liveTarget,
+        SiteTarget(
+            name: 'Test VM',
+            server: 'Test VM',
+            subdomain: 'shop',
+            deployRemote: 'vm'),
+      ],
+    ),
+  ];
+
+  @override
+  Future<List<Site>> readSettings() async => sites;
+
+  @override
+  Future<File> writeSettings(List<Site> sites) async {
+    final updated = List<Site>.of(sites);
+    this.sites
+      ..clear()
+      ..addAll(updated);
+    return File('/dev/null');
+  }
 }

@@ -15,6 +15,21 @@ class DbDumpChoice {
 
   String get label => '$date · $file';
 
+  /// The dumps of [site] itself (`pg-<site>.dump`), newest first. Another
+  /// site's dump never belongs here: importing it would give this site a foreign
+  /// schema and migration history.
+  static List<DbDumpChoice> forSite(List<DbDumpChoice> dumps, String site) {
+    final file = 'pg-${site.trim()}.dump';
+    return [
+      for (final dump in dumps)
+        if (dump.file == file) dump
+    ];
+  }
+
+  /// The newest dump of [site] itself, or null. Sets are listed newest first.
+  static DbDumpChoice? defaultFor(List<DbDumpChoice> dumps, String site) =>
+      forSite(dumps, site).firstOrNull;
+
   @override
   bool operator ==(Object other) =>
       other is DbDumpChoice && other.date == date && other.file == file;

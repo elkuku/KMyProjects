@@ -96,3 +96,13 @@ Future<void> openOpenInMenu(WidgetTester tester, String title) async {
   ));
   await tester.pumpAndSettle();
 }
+
+/// Makes every test project look as if it had committed its GitHub `owner/repo`
+/// as `project_id` (the projects have no repository on disk). Call from `main`.
+void useCommittedGitHubProjectIds() {
+  setUp(() => Site.committedProjectIdReader = (site) {
+        final owner = site.githubOwnerRepo;
+        return owner == null ? null : '${owner.$1}/${owner.$2}';
+      });
+  tearDown(() => Site.committedProjectIdReader = null);
+}

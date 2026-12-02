@@ -13,6 +13,10 @@ struct _MyApplication {
   // GApplication can activate an already-running instance. Reuse its window
   // instead of building a second Flutter view.
   GtkWidget* window;
+  // Last known normal (not maximized) geometry, saved when the window closes.
+  gint x, y, width, height;
+  gboolean has_position;
+  gboolean maximized;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -21,6 +25,165 @@ static void my_application_window_destroyed(GtkWidget* widget,
                                             gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   if (self->window == widget) self->window = nullptr;
+}
+
+// ---- Window geometry: remembered between runs ----------------------------
+// Stored in <XDG_DATA_HOME>/<APPLICATION_ID>/window.ini next to the app's
+// settings. Size and the maximized state are always restored. Position and
+// screen are only available on X11: Wayland does not let a client read or
+// choose where its window is placed, so there the compositor decides.
+
+static gchar* window_state_path() {
+  return g_build_filename(g_get_user_data_dir(), APPLICATION_ID, "window.ini",
+                          nullptr);
+}
+
+static gboolean is_x11(GtkWindow* window) {
+#ifdef GDK_WINDOWING_X11
+  return GDK_IS_X11_DISPLAY(gtk_widget_get_display(GTK_WIDGET(window)));
+#else
+  return FALSE;
+#endif
+}
+
+static gboolean my_application_window_configured(GtkWidget* widget,
+                                                 GdkEvent* event,
+                                                 gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  GtkWindow* window = GTK_WINDOW(widget);
+  GdkWindow* gdk_window = gtk_widget_get_window(widget);
+  const GdkWindowState state =
+      gdk_window != nullptr ? gdk_window_get_state(gdk_window)
+                            : static_cast<GdkWindowState>(0);
+  // Only a normal window's geometry is worth restoring; maximized, fullscreen
+  // and tiled sizes are the screen's, not the user's.
+  const gboolean normal =
+      (state & (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN |
+                GDK_WINDOW_STATE_TILED)) == 0;
+  if (!self->maximized && normal) {
+    gtk_window_get_size(window, &self->width, &self->height);
+    if (is_x11(window)) {
+      gtk_window_get_position(window, &self->x, &self->y);
+      self->has_position = TRUE;
+    }
+  }
+  return FALSE;
+}
+
+static gboolean my_application_window_state_changed(GtkWidget* widget,
+                                                    GdkEventWindowState* event,
+                                                    gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->maximized =
+      (event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+  return FALSE;
+}
+
+static void save_window_state(MyApplication* self, GtkWindow* window) {
+  if (self->width <= 0 || self->height <= 0) return;
+  g_autoptr(GKeyFile) file = g_key_file_new();
+  g_key_file_set_integer(file, "window", "width", self->width);
+  g_key_file_set_integer(file, "window", "height", self->height);
+  g_key_file_set_boolean(file, "window", "maximized", self->maximized);
+  if (self->has_position) {
+    g_key_file_set_integer(file, "window", "x", self->x);
+    g_key_file_set_integer(file, "window", "y", self->y);
+    // Remember the screen by its model, and the offset within it, so the window
+    // returns to that screen even when the monitor layout changed.
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    GdkMonitor* monitor = gdk_display_get_monitor_at_point(
+        display, self->x + self->width / 2, self->y + self->height / 2);
+    if (monitor != nullptr) {
+      GdkRectangle area;
+      gdk_monitor_get_geometry(monitor, &area);
+      const gchar* model = gdk_monitor_get_model(monitor);
+      if (model != nullptr) g_key_file_set_string(file, "window", "monitor", model);
+      g_key_file_set_integer(file, "window", "monitor_x", self->x - area.x);
+      g_key_file_set_integer(file, "window", "monitor_y", self->y - area.y);
+    }
+  }
+  g_autofree gchar* path = window_state_path();
+  g_autofree gchar* dir = g_path_get_dirname(path);
+  g_mkdir_with_parents(dir, 0700);
+  g_autoptr(GError) error = nullptr;
+  if (!g_key_file_save_to_file(file, path, &error)) {
+    g_warning("Could not save window state: %s", error->message);
+  }
+}
+
+static gboolean my_application_window_closing(GtkWidget* widget, GdkEvent* event,
+                                              gpointer user_data) {
+  save_window_state(MY_APPLICATION(user_data), GTK_WINDOW(widget));
+  return FALSE;
+}
+
+// Keeps (x, y) such that the window's top-left part is on [area].
+static gboolean fits_on(const GdkRectangle* area, gint x, gint y) {
+  return x >= area->x - 50 && y >= area->y - 50 &&
+         x + 100 <= area->x + area->width && y + 50 <= area->y + area->height;
+}
+
+static void restore_window_state(MyApplication* self, GtkWindow* window) {
+  self->width = 1200;
+  self->height = 800;
+  g_autoptr(GKeyFile) file = g_key_file_new();
+  g_autofree gchar* path = window_state_path();
+  if (!g_key_file_load_from_file(file, path, G_KEY_FILE_NONE, nullptr)) {
+    gtk_window_set_default_size(window, self->width, self->height);
+    return;
+  }
+  gint width = g_key_file_get_integer(file, "window", "width", nullptr);
+  gint height = g_key_file_get_integer(file, "window", "height", nullptr);
+  if (width > 0 && height > 0) {
+    self->width = width;
+    self->height = height;
+  }
+  gtk_window_set_default_size(window, self->width, self->height);
+
+  if (is_x11(window) && g_key_file_has_key(file, "window", "x", nullptr)) {
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    gint x = g_key_file_get_integer(file, "window", "x", nullptr);
+    gint y = g_key_file_get_integer(file, "window", "y", nullptr);
+    gboolean placed = FALSE;
+    g_autofree gchar* model =
+        g_key_file_get_string(file, "window", "monitor", nullptr);
+    if (model != nullptr) {
+      gint dx = g_key_file_get_integer(file, "window", "monitor_x", nullptr);
+      gint dy = g_key_file_get_integer(file, "window", "monitor_y", nullptr);
+      for (int i = 0; i < gdk_display_get_n_monitors(display) && !placed; i++) {
+        GdkMonitor* monitor = gdk_display_get_monitor(display, i);
+        if (g_strcmp0(gdk_monitor_get_model(monitor), model) != 0) continue;
+        GdkRectangle area;
+        gdk_monitor_get_workarea(monitor, &area);
+        GdkRectangle geometry;
+        gdk_monitor_get_geometry(monitor, &geometry);
+        gint mx = geometry.x + dx, my = geometry.y + dy;
+        if (fits_on(&area, mx, my)) {
+          x = mx;
+          y = my;
+          placed = TRUE;
+        }
+      }
+    }
+    if (!placed) {
+      // Saved screen is gone: use the absolute position if it is on any screen.
+      for (int i = 0; i < gdk_display_get_n_monitors(display) && !placed; i++) {
+        GdkRectangle area;
+        gdk_monitor_get_workarea(gdk_display_get_monitor(display, i), &area);
+        placed = fits_on(&area, x, y);
+      }
+    }
+    if (placed) {
+      gtk_window_move(window, x, y);
+      self->x = x;
+      self->y = y;
+      self->has_position = TRUE;
+    }
+  }
+
+  if (g_key_file_get_boolean(file, "window", "maximized", nullptr)) {
+    gtk_window_maximize(window);
+  }
 }
 
 // Implements GApplication::activate.
@@ -65,11 +228,17 @@ static void my_application_activate(GApplication* application) {
 
   // The main screen keeps the server status beside the site list, so don't let the
   // window shrink below the width both panes need (see _body in lib/main.dart).
-  gtk_window_set_default_size(window, 1200, 800);
   gtk_widget_set_size_request(GTK_WIDGET(window), 1100, 600);
+  restore_window_state(self, window);
   self->window = GTK_WIDGET(window);
   g_signal_connect(window, "destroy",
                    G_CALLBACK(my_application_window_destroyed), self);
+  g_signal_connect(window, "configure-event",
+                   G_CALLBACK(my_application_window_configured), self);
+  g_signal_connect(window, "window-state-event",
+                   G_CALLBACK(my_application_window_state_changed), self);
+  g_signal_connect(window, "delete-event",
+                   G_CALLBACK(my_application_window_closing), self);
   gtk_widget_show(GTK_WIDGET(window));
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

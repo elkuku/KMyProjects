@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/link.dart';
 
+import '../support/project_id_check.dart';
 import '../support/local_server.dart';
 import '../support/local_versions.dart';
 import '../support/plural.dart';
@@ -57,6 +58,9 @@ class SiteCard extends StatefulWidget {
   /// Runs the project's fixed `bin/start` or `bin/stop` script.
   final Future<void> Function(LocalServerAction action)? onLocalServerAction;
 
+  /// The committed `project_id` check; null when there is no local repository.
+  final ProjectIdStatus? projectId;
+
   const SiteCard({
     super.key,
     required this.site,
@@ -68,6 +72,7 @@ class SiteCard extends StatefulWidget {
     this.serverHealths = const [],
     this.localServerStatus,
     this.onLocalServerAction,
+    this.projectId,
   });
 
   @override
@@ -196,6 +201,10 @@ class _SiteCardState extends State<SiteCard> {
         iconOnly: true,
       ));
     }
+    final projectId = widget.projectId;
+    if (projectId != null && !projectId.ok) {
+      badges.add(_ProjectIdBadge(status: projectId, iconOnly: true));
+    }
     for (final health in widget.serverHealths) {
       // With several servers the icons alone are ambiguous, so each group starts
       // with its server's name, as in the expanded details.
@@ -264,6 +273,10 @@ class _SiteCardState extends State<SiteCard> {
               fields: widget.site.site?.missingRequiredFields ??
                   const ['required fields'],
             ),
+            const SizedBox(height: 12),
+          ],
+          if (widget.projectId case final projectId? when !projectId.ok) ...[
+            _ProjectIdBadge(status: projectId),
             const SizedBox(height: 12),
           ],
           if (widget.site.projectId.isNotEmpty ||
@@ -599,6 +612,29 @@ class _LocalServerBadge extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The committed `project_id` is missing, invalid, uncommitted, a duplicate or
+/// different from the GitHub repository; the tooltip explains and names the fix.
+class _ProjectIdBadge extends StatelessWidget {
+  final ProjectIdStatus status;
+  final bool iconOnly;
+
+  const _ProjectIdBadge({required this.status, this.iconOnly = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InfoBadge(
+      icon: Icons.fingerprint,
+      text: status.label,
+      tooltip: status.message,
+      background: colors.errorContainer,
+      foreground: colors.onErrorContainer,
+      dense: true,
+      iconOnly: iconOnly,
     );
   }
 }
@@ -1444,8 +1480,10 @@ class _Versions extends StatelessWidget {
             text: 'ID ${info.projectId}',
             tooltip: [
               'Project ID ${info.projectId} on the site',
-              'Project ID ${site.projectId} locally',
-              if (!matches)
+              site.projectId.isEmpty
+                  ? 'No committed project_id locally'
+                  : 'Project ID ${site.projectId} locally',
+              if (!matches && site.projectId.isNotEmpty)
                 'The site runs a different project than your local copy.',
             ].join('\n'),
             background: matches ? null : warning.$1,

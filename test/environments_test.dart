@@ -143,6 +143,7 @@ AppServices _services(
     );
 
 void main() {
+  useCommittedGitHubProjectIds();
   group('project environments', () {
     test('save and read targets including Plesk and KMyServer', () {
       const pleskTarget = SiteTarget(
@@ -410,6 +411,7 @@ void main() {
         // two local projects sharing the same project id => duplicate, rejected
         Site(
           name: 'Shop A',
+          repoPath: '~/repos/shop-a',
           githubRepo: 'https://github.com/elkuku/shop',
           targets: [
             SiteTarget(
@@ -421,6 +423,7 @@ void main() {
         ),
         Site(
           name: 'Shop B',
+          repoPath: '~/repos/shop-b',
           githubRepo: 'https://github.com/elkuku/shop',
           targets: [
             SiteTarget(

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'server.dart';
 
 /// One environment of a project: local Symfony, Plesk prod, a KMyServer, a VM, …
@@ -121,6 +123,11 @@ class Site {
   /// GitHub (e.g. via a webhook); empty if there is none.
   final String devUrl;
 
+  /// The project's database name in the workstation's local backups
+  /// (`pg-<name>.dump`), e.g. `admin_atacames` on the Plesk server; empty means the
+  /// site name on the server. Set by the user, never guessed.
+  final String backupDb;
+
   /// Environments of this project. Never empty for a saved site: adding a project asks
   /// for its first environment before it is stored.
   final List<SiteTarget> targets;
@@ -130,8 +137,18 @@ class Site {
     this.name = '',
     this.githubRepo = '',
     this.devUrl = '',
+    this.backupDb = '',
     required this.targets,
   });
+
+  static final RegExp _backupDbPattern = RegExp(r'^[A-Za-z0-9_.-]{1,63}$');
+
+  /// An error for a backup database name, or null when valid (empty is valid).
+  static String? backupDbError(String text) {
+    final value = text.trim();
+    if (value.isEmpty || _backupDbPattern.hasMatch(value)) return null;
+    return 'Letters, digits, _ . - only';
+  }
 
   /// The main environment of the project, used for versions and opening it.
   SiteTarget get mainTarget => targets.first;
@@ -141,6 +158,7 @@ class Site {
         name: name,
         githubRepo: githubRepo,
         devUrl: devUrl,
+        backupDb: backupDb,
         targets: targets,
       );
 
@@ -279,11 +297,18 @@ class Site {
         left.toLowerCase() == right.toLowerCase();
   }
 
+  /// Replaces reading the `project_id` file, for widget tests whose projects
+  /// have no repository on disk. Null (the default) reads the real file.
+  @visibleForTesting
+  static String? Function(Site site)? committedProjectIdReader;
+
   /// The committed `owner/repo` id read from `project_id` in the local repository
   /// root ([repoPath]); null when absent, unreadable, empty, or not `owner/repo`.
   String? get localProjectId {
     final root = repoPath.trim();
     if (root.isEmpty) return null;
+    final reader = committedProjectIdReader;
+    if (reader != null) return normalizeProjectId(reader(this));
     try {
       final file = File('${_expandHome(root)}/$projectIdFileName');
       if (!file.existsSync()) return null;
@@ -293,20 +318,14 @@ class Site {
     }
   }
 
-  /// A public, stable project id: `owner/repo`.
+  /// A public, stable project id: `owner/repo`, from the committed `project_id`
+  /// file in the project repository only.
   ///
-  /// The committed `project_id` file in the project repository is preferred; it
-  /// must contain exactly `owner/repo`. Otherwise this falls back to the GitHub
-  /// `https://github.com/owner/repo` repository as `owner/repo`. It is empty for
-  /// old, incomplete records. GitHub repository names are unique per owner, so
-  /// this identifies the project wherever it runs; nothing is guessed from
-  /// name/domain/repo-name.
-  String get projectId {
-    final local = localProjectId;
-    if (local != null) return local;
-    final ownerRepo = githubOwnerRepo;
-    return ownerRepo == null ? '' : '${ownerRepo.$1}/${ownerRepo.$2}';
-  }
+  /// Empty when that file is missing, unreadable or not exactly `owner/repo`.
+  /// Nothing is derived from the GitHub repository, name or domain: servers can
+  /// only report the committed file, so a derived id would never match one.
+  /// [githubOwnerRepo] is what **Fix project id…** proposes to commit.
+  String get projectId => localProjectId ?? '';
 
   /// Expands a leading `~` to the user's home directory.
   static String _expandHome(String path) {
@@ -376,6 +395,9 @@ class Site {
       repoPath: text('repoPath'),
       githubRepo: text('githubRepo'),
       devUrl: text('devUrl'),
+      backupDb: backupDbError(text('backupDb')) == null
+          ? text('backupDb').trim()
+          : '',
       targets: parsed,
     );
   }
@@ -385,6 +407,7 @@ class Site {
         'repoPath': repoPath,
         'githubRepo': githubRepo,
         if (devUrl.isNotEmpty) 'devUrl': devUrl,
+        if (backupDb.isNotEmpty) 'backupDb': backupDb,
         'targets': [for (final target in targets) target.toJson()],
       };
 }

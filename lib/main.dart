@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'support/local_backups.dart';
+import 'support/project_id_check.dart';
 import 'support/app_services.dart';
 import 'support/kmyserver.dart';
 import 'support/local_server.dart';
@@ -232,6 +234,12 @@ class _MyHomePageState extends State<MyHomePage> {
   final Map<String, Future<ServerHealth>> _health = {};
   final Map<String, List<SiteHealth>> _siteHealth = {};
 
+  /// The workstation's local backup folder (app-wide preference).
+  String localBackupFolder = LocalDbBackups.defaultFolder;
+
+  /// The committed `project_id` check per local repository path (raw, as saved).
+  Map<String, ProjectIdStatus> _projectIds = {};
+
   /// The last read-only version/security result; shown in the left pane's summary
   /// card and in the project rows.
   VersionReport? versionReport;
@@ -292,6 +300,10 @@ class _MyHomePageState extends State<MyHomePage> {
         });
       }
     } catch (_) {}
+    // Read on its own: it must never delay or block the servers.
+    preferences.readLocalBackupFolder().then((folder) {
+      if (mounted) setState(() => localBackupFolder = folder);
+    }, onError: (_) {});
   }
 
   Future<void> _saveServers() async =>
@@ -580,7 +592,7 @@ class _MyHomePageState extends State<MyHomePage> {
       Site.sameProjectId(localId, serverId);
 
   /// The local `owner/repo` project id of [info]: the committed `project_id` file
-  /// in the repository (preferred) or the GitHub `owner/repo`, validated exactly.
+  /// in the repository only, validated exactly; empty without one.
   static String _localProjectId(SiteInfo info) =>
       Site.normalizeProjectId(info.projectId) ?? '';
 
@@ -665,34 +677,48 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
-  /// A removed KMyServer site is no longer an environment on this server. Keep
-  /// the local project, but detach that target so Deploy to server returns.
+  /// A removed KMyServer site is no longer an environment of its project: the
+  /// project's environment on [server] for that site is deleted, so Deploy to
+  /// server is offered again. The environment is the one on the same server with
+  /// the same `project_id`, or with exactly the removed site's domain there (a
+  /// domain is unique on a server; nothing else is compared). A project's only
+  /// environment is kept, detached from the server, since every project needs
+  /// one. The local project and its git remotes are not touched.
   Future<void> _forgetServerSite(Server server, SiteHealth health) async {
-    final info =
-        siteInfos.where((info) => _matchesOn(server, info, health)).firstOrNull;
-    if (info == null || info.site == null) return;
-
-    // Require the same server + same `project_id`; never name/domain matching.
-    final targetId = _localProjectId(info);
+    final domain = health.domain.toLowerCase();
     final serverId = health.projectId;
-    final targets = [
-      for (final target in info.site!.targets)
-        if (target.server == server.name &&
-            _sameProjectId(
-                target.projectId.isNotEmpty ? target.projectId : targetId,
-                serverId))
-          SiteTarget(
-            name: target.name,
-            server: '',
-            url: _targetUrl(target),
-            deployRemote: SiteTarget.noDeploy,
-            projectId: target.projectId.isNotEmpty ? target.projectId : targetId,
-          )
-        else
-          target,
-    ];
-    _storeTargets(info, targets);
-    await _save();
+    var changed = false;
+    for (final info in List.of(siteInfos)) {
+      final site = info.site;
+      if (site == null) continue;
+      final localId = _localProjectId(info);
+      bool removed(SiteTarget target) {
+        if (target.server != server.name) return false;
+        final id = target.projectId.isNotEmpty ? target.projectId : localId;
+        if (serverId != null && _sameProjectId(id, serverId)) return true;
+        return domain.isNotEmpty &&
+            target.subdomain.isNotEmpty &&
+            server.siteDomain(target.subdomain).toLowerCase() == domain;
+      }
+
+      if (!site.targets.any(removed)) continue;
+      final kept = site.targets.where((target) => !removed(target)).toList();
+      final targets = kept.isNotEmpty
+          ? kept
+          : [
+              for (final target in site.targets)
+                SiteTarget(
+                  name: target.name,
+                  server: '',
+                  url: _targetUrl(target),
+                  deployRemote: SiteTarget.noDeploy,
+                  projectId: target.projectId,
+                ),
+            ];
+      _storeTargets(info, targets);
+      changed = true;
+    }
+    if (changed) await _save();
   }
 
   /// Runs the project's fixed local `bin/start` or `bin/stop` script.
@@ -752,7 +778,8 @@ class _MyHomePageState extends State<MyHomePage> {
     final projectId = _localProjectId(info);
     if (projectId.isEmpty) {
       _showMessage(
-          'Add a committed project_id (owner/repo) before deploying to server');
+          'Commit a project_id (owner/repo) before deploying to a server: '
+          'use Fix project id…');
       return;
     }
     if (_duplicateProjectIds().contains(projectId.toLowerCase())) {
@@ -789,6 +816,8 @@ class _MyHomePageState extends State<MyHomePage> {
       dbDetected: dbDetected,
       run: services.run,
       push: services.push,
+      findLocalDumps: (name) =>
+          services.findLocalDumps(localBackupFolder, name),
     );
     if (result == null || !mounted) return;
     // A failed import still records the site, but must stay visible as an error.
@@ -854,6 +883,7 @@ class _MyHomePageState extends State<MyHomePage> {
     for (final info in infos) {
       _trackKMyServer(info);
     }
+    _checkProjectIds();
     if (!waitForRows) return;
     await Future.wait(siteInfos.expand((info) => info.loading).map(
           (future) => future.then((_) {}, onError: (_) {}),
@@ -1021,6 +1051,7 @@ class _MyHomePageState extends State<MyHomePage> {
       repoPath: details.repoPath,
       githubRepo: details.githubRepo,
       devUrl: details.devUrl,
+      backupDb: details.backupDb,
       targets: current.targets,
     );
     setState(() {
@@ -1070,6 +1101,68 @@ class _MyHomePageState extends State<MyHomePage> {
 
   /// Buttons for one project. Common actions stay in the collapsed row; the rest
   /// are shown when the row is expanded. The Open in… actions have their own menu.
+  /// Checks every local project's committed `project_id` (read-only git calls).
+  Future<void> _checkProjectIds() async {
+    final checked = <String, ProjectIdStatus>{};
+    for (final site in List.of(sites)) {
+      try {
+        final status = await services.projectIds.check(site);
+        if (status != null) checked[site.repoPath] = status;
+      } catch (_) {
+        // A repository that cannot be read keeps no status: no badge, no fix.
+      }
+    }
+    if (!mounted) return;
+    setState(() => _projectIds = ProjectIdCheck.markDuplicates(checked));
+  }
+
+  ProjectIdStatus? _projectIdOf(SiteInfo info) {
+    final repoPath = info.site?.repoPath;
+    return repoPath == null ? null : _projectIds[repoPath];
+  }
+
+  /// Writes the GitHub `owner/repo` to `project_id` and commits only that file,
+  /// after the user confirmed. Nothing is pushed.
+  Future<void> _fixProjectId(SiteInfo info) async {
+    final site = info.site;
+    final status = _projectIdOf(info);
+    final id = status?.expected;
+    if (site == null || status == null || id == null) return;
+    final repo = site.repoPath;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.fingerprint),
+        title: Text('Fix the project id of ${info.name}?'),
+        content: Text([
+          status.message.split('\n').first,
+          '',
+          'This writes "$id" to ${Site.projectIdFileName} in $repo and commits '
+              'only that file ("Add project_id $id"). Nothing is pushed; the next '
+              'deploy carries it to the servers.',
+        ].join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.check),
+            label: const Text('Write and commit'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final error = await services.projectIds.fix(site, id);
+    if (!mounted) return;
+    _showMessage(error ?? 'Committed project_id $id in ${info.name}');
+    await _checkProjectIds();
+    if (!mounted) return;
+    _refreshProject(info);
+  }
+
   List<SiteRowAction> _siteActions(int index) {
     final info = siteInfos[index];
     final repoPath = info.repoPath;
@@ -1090,6 +1183,21 @@ class _MyHomePageState extends State<MyHomePage> {
       SiteRowAction(Icons.layers_outlined, 'Environments…',
           () => _editEnvironments(info)),
     ];
+
+    // A missing or wrong committed project id can be fixed from the row itself.
+    final projectId = _projectIdOf(info);
+    if (projectId != null && projectId.fixable) {
+      actions.insert(
+          0,
+          SiteRowAction(
+              Icons.fingerprint, 'Fix project id…', () => _fixProjectId(info),
+              prominent: true));
+      actions.insert(
+          1,
+          SiteRowAction(Icons.fingerprint, 'Fix the project id…',
+              () => _fixProjectId(info),
+              place: SiteActionPlace.details, prominent: true));
+    }
 
     // The most relevant server's two common actions stay in the collapsed row.
     if (matched.isNotEmpty) {
@@ -1303,14 +1411,73 @@ class _MyHomePageState extends State<MyHomePage> {
   }
 
   /// The active server: where all sites deploy, or each site's own remote.
+  /// Sets the app-wide local backup folder offered by Deploy to server.
+  Future<void> _editLocalBackupFolder() async {
+    final controller = TextEditingController(text: localBackupFolder);
+    final folder = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.folder_outlined),
+        title: const Text('Local backup folder'),
+        content: SizedBox(
+          width: 480,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Folder',
+                  hintText: LocalDbBackups.defaultFolder,
+                  helperText: 'Backups pulled from servers: '
+                      '<host>/db/<date>/pg-<name>.dump',
+                  helperMaxLines: 2,
+                  suffixIcon: IconButton(
+                    tooltip: 'Choose a folder',
+                    icon: const Icon(Icons.folder_open),
+                    onPressed: () async {
+                      final picked = await services.pickFolder(
+                          RepoStatus.expandHome(controller.text.trim()));
+                      if (picked != null) controller.text = picked;
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (folder == null || !mounted) return;
+    final value = folder.isEmpty ? LocalDbBackups.defaultFolder : folder;
+    setState(() => localBackupFolder = value);
+    await widget.preferences?.writeLocalBackupFolder(value);
+  }
+
   Widget _serverMenu() {
     const manage = '\u0000manage';
+    const backups = '\u0000backups';
 
     return PopupMenuButton<String>(
       tooltip: 'Switch the server the sites deploy to',
       onSelected: (value) {
         if (value == manage) {
           _manageServers();
+        } else if (value == backups) {
+          _editLocalBackupFolder();
         } else {
           _switchServer(value);
         }
@@ -1333,6 +1500,14 @@ class _MyHomePageState extends State<MyHomePage> {
           child: ListTile(
             leading: Icon(Icons.edit_outlined),
             title: Text('Servers…'),
+            contentPadding: EdgeInsets.zero,
+          ),
+        ),
+        const PopupMenuItem(
+          value: backups,
+          child: ListTile(
+            leading: Icon(Icons.folder_outlined),
+            title: Text('Local backup folder…'),
             contentPadding: EdgeInsets.zero,
           ),
         ),
@@ -1465,6 +1640,7 @@ class _MyHomePageState extends State<MyHomePage> {
             ),
           ),
           actions: _siteActions(index),
+          projectId: _projectIdOf(siteInfo),
           openInMenu: _siteOpenInMenu(index),
           onTap:
               siteInfo.repoPath == null ? null : () => _showChanges(siteInfo),

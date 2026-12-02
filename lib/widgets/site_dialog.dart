@@ -13,7 +13,8 @@ typedef SiteDetails = ({
   String name,
   String repoPath,
   String githubRepo,
-  String devUrl
+  String devUrl,
+  String backupDb
 });
 
 /// Asks for a folder, starting in [initialDirectory]; null if the user cancelled.
@@ -79,6 +80,8 @@ class _SiteDialogState extends State<_SiteDialog> {
   late final githubRepo =
       TextEditingController(text: widget.site?.githubRepo ?? '');
   late final devUrl = TextEditingController(text: widget.site?.devUrl ?? '');
+  late final backupDb =
+      TextEditingController(text: widget.site?.backupDb ?? '');
 
   bool showErrors = false;
 
@@ -185,6 +188,7 @@ class _SiteDialogState extends State<_SiteDialog> {
     repoPath.dispose();
     githubRepo.dispose();
     devUrl.dispose();
+    backupDb.dispose();
     super.dispose();
   }
 
@@ -199,6 +203,7 @@ class _SiteDialogState extends State<_SiteDialog> {
       repoPath: repoPath.text.trim(),
       githubRepo: githubRepo.text.trim(),
       devUrl: devUrl.text.trim(),
+      backupDb: backupDb.text.trim(),
     ));
   }
 
@@ -355,6 +360,18 @@ class _SiteDialogState extends State<_SiteDialog> {
                 validator: (text) => (text ?? '').trim().isEmpty
                     ? null
                     : Site.urlError(text!),
+                onFieldSubmitted: (_) => _save(),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: backupDb,
+                decoration: const InputDecoration(
+                  labelText: 'Backup database name',
+                  hintText: 'admin_shop',
+                  helperText: 'Optional; the database in the local backups '
+                      '(pg-<name>.dump). Empty: the site name on the server',
+                ),
+                validator: (text) => Site.backupDbError(text ?? ''),
                 onFieldSubmitted: (_) => _save(),
               ),
             ],

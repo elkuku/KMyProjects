@@ -85,13 +85,12 @@ void main() {
           targets: const [SiteTarget(name: 'x', subdomain: 'shop')],
         );
 
-    test('falls back to GitHub owner/repo', () {
+    test('is never derived from the GitHub repository', () {
+      expect(site(githubRepo: 'https://github.com/elkuku/shop').projectId, '');
       expect(
-        site(githubRepo: 'https://github.com/elkuku/shop').projectId,
-        'elkuku/shop',
-      );
-      expect(site(githubRepo: 'https://github.com/elkuku/shop.git').projectId,
-          'elkuku/shop');
+          site(repoPath: tmp.path, githubRepo: 'https://github.com/elkuku/shop')
+              .projectId,
+          '');
       expect(site().projectId, '');
     });
 
@@ -104,18 +103,15 @@ void main() {
       );
     });
 
-    test('empty or invalid project_id file rejects, then falls back to GitHub',
+    test('empty or invalid project_id file is rejected, never replaced by GitHub',
         () {
       final repo = 'https://github.com/elkuku/shop';
       File('${tmp.path}/project_id').writeAsStringSync('   ');
-      expect(site(repoPath: tmp.path, githubRepo: repo).projectId,
-          'elkuku/shop'); // empty rejected; GitHub fallback
+      expect(site(repoPath: tmp.path, githubRepo: repo).projectId, '');
       File('${tmp.path}/project_id').writeAsStringSync('not-a-project-id');
-      expect(site(repoPath: tmp.path, githubRepo: repo).projectId,
-          'elkuku/shop'); // invalid rejected; GitHub fallback
+      expect(site(repoPath: tmp.path, githubRepo: repo).projectId, '');
       File('${tmp.path}/project_id').writeAsStringSync('a/b/c');
-      expect(site(repoPath: tmp.path, githubRepo: repo).projectId,
-          'elkuku/shop'); // extra segment rejected
+      expect(site(repoPath: tmp.path, githubRepo: repo).projectId, '');
       File('${tmp.path}/project_id').writeAsStringSync('   ');
       expect(site(repoPath: tmp.path).projectId, ''); // rejected, nothing to guess
     });

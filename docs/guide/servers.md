@@ -76,12 +76,24 @@ second site list in the status pane:
 
   If the project's local compose files or `.env` show a database, **Create PostgreSQL database**
   is preselected; you can override it. The dialog then lists the server's dated backup sets
-  (`site-db-backups list`) and lets you pick a `pg-*.dump` to import into the new database before
-  the push (`site-db-import`). The import first clears objects in the new empty database, so
-  the dump's schema and data are restored. The newest dump is selected by default; **No backup
-  (empty database)** is also available. KMyServer only offers PostgreSQL — a MariaDB project needs
+  (`site-db-backups list`) and lets you pick one of the site's own backups (`pg-<site name>.dump`)
+  to import into the new database before the push (`site-db-import`). Backups of other sites are
+  never listed — they would give the new site a foreign schema and migration history; changing
+  the site name switches the list to that name's backups. The newest one is selected by default;
+  without any, **No backup (empty database)** is selected. The import first clears objects in the
+  new empty database, so the dump's schema and data are restored, and it runs as the site's role,
+  so the site owns every restored table. KMyServer only offers PostgreSQL — a MariaDB project needs
   a separate migration. A failed import stops the flow: the site and DB were created, but nothing
   is deployed and the error is shown. No database password is ever stored in the app.
+
+  **Backups on this computer** are listed below the server's, under **On this computer**. They
+  come from the app-wide **Local backup folder** (server menu → **Local backup folder…**, default
+  `~/Backups`), laid out as `pull-server-backup.sh` writes them: `<host>/db/<date>/pg-<name>.dump`.
+  Only the project's own database is listed: its **Backup database name** (Edit project, e.g.
+  `admin_atacames` for a Plesk database), or the site name when that is empty. A local backup is
+  never preselected. When you pick one, it is uploaded with `rsync` as root to
+  `/var/backups/site-import/<date>/` (root only) and imported from there; the upload is deleted
+  after a successful import, and uploads left by a failed one after a day.
 
 The status pane itself keeps only host-level information and actions. It never runs a free-form
 command — every button sends a fixed argument list over SSH, shows the command, streams the output
@@ -95,9 +107,15 @@ and shows the exit code. A non-zero exit is always visible.
   buttons: it shows the Plesk version, per-domain checks and recent panel log errors.
 - **Each site:** the actions above, from the site's card in the project list. Plesk has none.
 
-**Remove site** first shows a dry run that changes nothing. To go on you must type the site name;
-dropping the database also needs a second confirmation. The final backup is made by the server
-before anything is removed.
+**Remove site** first shows a dry run that changes nothing. **Remove site** then removes it;
+tick **Also drop the database and its role** to drop the database too. The final backup is made
+by the server before anything is removed and stays there for 14 days.
+
+After a successful removal the project's environment on that server is deleted too, so **Deploy
+to …** is offered again. It is the environment on the same server with the same `project_id`, or
+with exactly the removed site's domain there. A project's only environment is kept, detached from
+the server, because every project needs one. The local repository and its git remotes are not
+changed.
 
 ## Version and security check
 

@@ -64,6 +64,21 @@ class Preferences {
     await _write(preferences);
   }
 
+  /// The app-wide folder holding the workstation's local backups
+  /// (`<host>/db/<date>/pg-<name>.dump`); `~/Backups` when nothing is saved.
+  Future<String> readLocalBackupFolder() async {
+    final folder = (await _read())['localBackupFolder'];
+    return folder is String && folder.trim().isNotEmpty
+        ? folder.trim()
+        : '~/Backups';
+  }
+
+  Future<void> writeLocalBackupFolder(String folder) async {
+    final preferences = await _read()
+      ..['localBackupFolder'] = folder.trim();
+    await _write(preferences);
+  }
+
   Future<void> writeThemeMode(ThemeMode mode) async {
     final preferences = await _read()
       ..['themeMode'] = mode.name;

@@ -68,4 +68,17 @@ void main() {
       throwsStateError,
     );
   });
+
+  test('only the site\'s own dumps belong to it, newest first', () {
+    const dumps = [
+      DbDumpChoice(date: '2026-11-27', file: 'pg-atacames.dump'),
+      DbDumpChoice(date: '2026-11-27', file: 'pg-shop.dump'),
+      DbDumpChoice(date: '2026-11-26', file: 'pg-shop.dump'),
+      DbDumpChoice(date: '2026-11-26', file: 'pg-shop-old.dump'),
+    ];
+    expect(DbDumpChoice.forSite(dumps, 'shop'), [dumps[1], dumps[2]]);
+    expect(DbDumpChoice.defaultFor(dumps, ' shop '), dumps[1]);
+    expect(DbDumpChoice.forSite(dumps, 'minicc-kuku'), isEmpty);
+    expect(DbDumpChoice.defaultFor(dumps, 'minicc-kuku'), isNull);
+  });
 }
