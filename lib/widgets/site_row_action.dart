@@ -25,6 +25,10 @@ class SiteRowAction {
   /// Uses the error colour for destructive actions.
   final bool danger;
 
+  /// Labelled actions with the same menu name share one dropdown button in the
+  /// expanded details (e.g. the four server logs); null shows a button.
+  final String? menu;
+
   const SiteRowAction(
     this.icon,
     this.label,
@@ -33,6 +37,7 @@ class SiteRowAction {
     this.filled = false,
     this.prominent = false,
     this.danger = false,
+    this.menu,
   });
 
   String get tooltip => label;
@@ -53,10 +58,83 @@ class SiteActionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     if (actions.isEmpty) return const SizedBox.shrink();
 
-    return Wrap(
-      spacing: compact ? 2 : 6,
-      runSpacing: compact ? 2 : 6,
-      children: [for (final action in actions) _button(context, action)],
+    if (compact) {
+      return Wrap(
+        spacing: 2,
+        runSpacing: 2,
+        children: [for (final action in actions) _button(context, action)],
+      );
+    }
+
+    // Labelled: the main and everyday actions first, actions that share a menu
+    // as one dropdown where the first of them is, and destructive ones apart.
+    final main = <Widget>[];
+    final menus = <String, List<SiteRowAction>>{};
+    for (final action in actions.where((action) => !action.danger)) {
+      final menu = action.menu;
+      if (menu == null) {
+        main.add(_button(context, action));
+      } else if (!menus.containsKey(menu)) {
+        menus[menu] = [action];
+        main.add(Builder(
+            builder: (context) => _menuButton(context, menu, menus[menu]!)));
+      } else {
+        menus[menu]!.add(action);
+      }
+    }
+    final danger = [
+      for (final action in actions.where((action) => action.danger))
+        _button(context, action)
+    ];
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final mainWrap = Wrap(spacing: 6, runSpacing: 6, children: main);
+      final dangerWrap = Wrap(spacing: 6, runSpacing: 6, children: danger);
+      if (danger.isEmpty) return mainWrap;
+      if (main.isEmpty) return dangerWrap;
+      if (constraints.maxWidth < 640) {
+        return Wrap(spacing: 6, runSpacing: 6, children: [...main, ...danger]);
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: mainWrap),
+          const SizedBox(width: 12),
+          dangerWrap,
+        ],
+      );
+    });
+  }
+
+  /// One button that opens the actions sharing [menu].
+  Widget _menuButton(
+      BuildContext context, String menu, List<SiteRowAction> items) {
+    return MenuAnchor(
+      menuChildren: [
+        for (final item in items)
+          MenuItemButton(
+            leadingIcon: Icon(item.icon, size: 18),
+            onPressed: item.onPressed,
+            child: Text(item.label),
+          ),
+      ],
+      builder: (context, controller, _) => Tooltip(
+        message: menu,
+        child: OutlinedButton.icon(
+          style: const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 10, vertical: 2)),
+          ),
+          icon: Icon(items.first.icon, size: 17),
+          label: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [Text(menu), const Icon(Icons.arrow_drop_down, size: 18)],
+          ),
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+        ),
+      ),
     );
   }
 

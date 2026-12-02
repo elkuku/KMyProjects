@@ -1243,6 +1243,7 @@ class _MyHomePageState extends State<MyHomePage> {
           label(log.label, server),
           () => _runServerAction(log, server, health),
           place: SiteActionPlace.details,
+          menu: healthServers.length > 1 ? 'Logs on ${server.name}' : 'Logs',
         ));
       }
       actions.add(SiteRowAction(
@@ -1348,6 +1349,7 @@ class _MyHomePageState extends State<MyHomePage> {
             '${log.label}…',
             () => _runServerAction(log, server, health),
             place: SiteActionPlace.details,
+            menu: 'Logs',
           ),
         SiteRowAction(
           Icons.delete_outline,

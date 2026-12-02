@@ -139,6 +139,13 @@ class ProjectVersion {
 
   bool get hasComposer => status == ProjectVersionStatus.composer;
 
+  /// Whether there is any advisory or outdated package, asset or recipe to list.
+  bool get hasUpdateLists =>
+      advisories.isNotEmpty ||
+      directOutdated.isNotEmpty ||
+      outdatedAssets.isNotEmpty ||
+      outdatedRecipes.isNotEmpty;
+
   /// The newest Symfony version Composer reports for this project, if it is outdated.
   /// This intentionally uses all Composer results: Symfony is often only a transitive
   /// dependency, but its newer version is still worth showing.

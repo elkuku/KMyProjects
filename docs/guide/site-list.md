@@ -74,12 +74,17 @@ screen:
 - each project row gets compact badges for advisories, outdated packages, outdated assets, outdated
   recipes, a newer Symfony version and failed checks. The outdated-package badge and list count only
   direct dependencies; transitive updates are intentionally left out. The badges stay in the header
-  and are not repeated in the expanded details. The details open with the live version badges and
-  their action buttons, followed by the repository, PHP constraint and Symfony latest version.
-  Security advisories, outdated packages, outdated assets and outdated recipes are collapsed
-  sections; opening one shows every CVE ID, title and affected version, the aligned
-  package/version columns, the asset’s current and latest version, or the recipe name and status.
-  Nothing is truncated.
+  and are not repeated in the expanded details. The details open with the action buttons: deploy
+  and fix actions first, a server's four logs in one **Logs** menu, and the destructive actions
+  (**Remove site on …**, **Remove**) apart at the right. Below them two groups sit side by side
+  (stacked in a narrow window): **Project** (project ID, address, local repo, PHP constraint,
+  branch status, local dev server) and **Versions & checks** (live version badges and the
+  version/security check badges). Then **Server status**, and **Updates**: security advisories,
+  outdated packages, outdated assets and outdated recipes as collapsed sections, each headed by its
+  count badge (e.g. **URGENT: 1 advisory**, **3 outdated packages**), which is therefore not
+  repeated among the check badges; opening one shows
+  every CVE ID, title and affected version, the aligned package/version columns, the asset’s
+  current and latest version, or the recipe name and status. Nothing is truncated.
 
 Counts are singular or plural as appropriate (`1 advisory`, `2 advisories`). Projects without
 `composer.lock` and failed checks stay visible with their reason. The server summary is skipped when
@@ -93,17 +98,19 @@ Nothing is installed, updated, pushed or committed, and no password is stored. S
 
 ## Local dev server
 
-Symfony projects that ship the usual `bin/start` and `bin/stop` scripts get two buttons in their
-expanded details. The app reads the current state with `symfony server:status`, shows whether the
-project is running locally, and starts or stops it with the project's own script. Projects without
-those scripts only show the state, not the buttons.
+Symfony projects that ship the usual `bin/start` and `bin/stop` scripts get **Start local server**
+or **Stop local server** in the action bar of their expanded details, plus **Open local site** while
+it runs. The app reads the current state with `symfony server:status` and starts or stops the
+server with the project's own script. While it runs, the **Project** group shows **Running locally**
+with its address; a stopped server shows no badge there. Projects without those scripts get no
+buttons.
 
 When a project is running locally, its collapsed row gets a small play badge. Clicking that badge
 opens the local site in the default browser.
 
 ## Repository status
 
-The line at the bottom shows the branch of the local repository and what is pending:
+The line in the **Project** group shows the branch of the local repository and what is pending:
 
 | Shown | Meaning |
 |---|---|

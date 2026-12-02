@@ -130,6 +130,11 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Actions first, as on a project's details.
+                    if (details.isNotEmpty) ...[
+                      SiteActionBar(actions: details),
+                      const Divider(height: 24),
+                    ],
                     // The collapsed header is icons only; the full status is here.
                     ServerSiteStatus(health: widget.health),
                     const SizedBox(height: 8),
@@ -138,10 +143,6 @@ class _ServerSiteCardState extends State<ServerSiteCard> {
                       style: theme.textTheme.bodySmall
                           ?.copyWith(color: colors.onSurfaceVariant),
                     ),
-                    if (details.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      SiteActionBar(actions: details),
-                    ],
                   ],
                 ),
               ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/link.dart';
+import 'package:url_launcher/url_launcher.dart' show launchUrl;
 
 import '../support/project_id_check.dart';
 import '../support/local_server.dart';
@@ -81,6 +82,86 @@ class SiteCard extends StatefulWidget {
 
 class _SiteCardState extends State<SiteCard> {
   bool expanded = false;
+
+  /// The local dev server's state, shared by the Project group's badge and the
+  /// Start/Stop/Open buttons in the action bar; read when the details open.
+  Future<LocalServerStatus>? _localStatus;
+  bool _localBusy = false;
+
+  Future<LocalServerStatus>? get _local {
+    final reader = widget.localServerStatus;
+    if (reader == null) return null;
+    return _localStatus ??= reader();
+  }
+
+  Future<void> _runLocal(LocalServerAction action) async {
+    if (_localBusy) return;
+    setState(() => _localBusy = true);
+    try {
+      await widget.onLocalServerAction?.call(action);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _localStatus = widget.localServerStatus?.call();
+          _localBusy = false;
+        });
+      }
+    }
+  }
+
+  /// Start or Stop, and Open while it runs: the project's local dev server.
+  List<SiteRowAction> _localActions(LocalServerStatus status) {
+    final run = widget.onLocalServerAction;
+    final url = status.url ?? widget.site.url;
+    return [
+      if (status.canStart && !status.running)
+        SiteRowAction(
+          Icons.play_arrow,
+          _localBusy ? 'Starting local server…' : 'Start local server',
+          _localBusy || run == null
+              ? null
+              : () => _runLocal(LocalServerAction.start),
+          place: SiteActionPlace.details,
+          filled: true,
+        ),
+      if (status.canStop && status.running)
+        SiteRowAction(
+          Icons.stop,
+          _localBusy ? 'Stopping local server…' : 'Stop local server',
+          _localBusy || run == null
+              ? null
+              : () => _runLocal(LocalServerAction.stop),
+          place: SiteActionPlace.details,
+          filled: true,
+        ),
+      if (status.running && url.isNotEmpty)
+        SiteRowAction(
+          Icons.open_in_new,
+          'Open local site',
+          () => launchUrl(Uri.parse(url)),
+          place: SiteActionPlace.details,
+          filled: true,
+        ),
+    ];
+  }
+
+  /// The details' action bar: deploy/fix actions first, then the local
+  /// server's, then the rest (destructive ones are placed apart by the bar).
+  Widget _actionBar(List<SiteRowAction> actions, List<SiteRowAction> local) {
+    final all = [
+      ...actions.where((action) => action.prominent),
+      ...local,
+      ...actions.where((action) => !action.prominent),
+    ];
+    if (all.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SiteActionBar(actions: all),
+        const Divider(height: 28),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -262,6 +343,47 @@ class _SiteCardState extends State<SiteCard> {
     final actions = widget.actions
         .where((action) => action.place == SiteActionPlace.details)
         .toList();
+    final check = widget.site.versionCheck;
+    final composer = check != null && check.hasComposer;
+
+    final projectRows = <Widget>[
+      if (widget.site.projectId.isNotEmpty)
+        _DetailRow(label: 'Project ID', value: widget.site.projectId),
+      if (widget.site.url.isNotEmpty)
+        _LinkDetailRow(label: 'Address', url: widget.site.url),
+      if (composer && check.repoPath.isNotEmpty)
+        _DetailRow(label: 'Local repo', value: check.repoPath),
+      if (composer && check.phpConstraint != null)
+        _DetailRow(label: 'PHP constraint', value: check.phpConstraint!),
+      if (widget.site.repoStatus != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: _status(context),
+        ),
+      if (_local case final local?) _LocalServerStatusBadge(status: local),
+    ];
+    final project = projectRows.isEmpty
+        ? null
+        : _DetailSection(title: 'Project', children: projectRows);
+    final versions = _DetailSection(
+      title: 'Versions & checks',
+      children: [
+        _Versions(site: widget.site),
+        if (widget.site.versionChecking)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Tooltip(
+              message: 'Checking versions and advisories…',
+              child: _VersionSpinner(),
+            ),
+          )
+        else if (check != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _VersionCheckDetails(check: check, lists: false),
+          ),
+      ],
+    );
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 12, 14),
@@ -279,30 +401,32 @@ class _SiteCardState extends State<SiteCard> {
             _ProjectIdBadge(status: projectId),
             const SizedBox(height: 12),
           ],
-          if (widget.site.projectId.isNotEmpty ||
-              widget.site.url.isNotEmpty ||
-              widget.localServerStatus != null)
-            _DetailSection(
-              title: 'Project',
+          // What can be done comes first; the information follows, grouped.
+          if (_local case final local?)
+            FutureBuilder<LocalServerStatus>(
+              future: local,
+              builder: (context, snapshot) => _actionBar(actions,
+                  snapshot.hasData ? _localActions(snapshot.data!) : const []),
+            )
+          else
+            _actionBar(actions, const []),
+          LayoutBuilder(builder: (context, constraints) {
+            if (project == null) return versions;
+            if (constraints.maxWidth < 600) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [project, versions],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (widget.site.projectId.isNotEmpty)
-                  _DetailRow(
-                    label: 'Project ID',
-                    value: widget.site.projectId,
-                  ),
-                if (widget.site.url.isNotEmpty)
-                  _LinkDetailRow(
-                    label: 'Address',
-                    url: widget.site.url,
-                  ),
-                if (widget.localServerStatus != null)
-                  _LocalServerControls(
-                    status: widget.localServerStatus!,
-                    onAction: widget.onLocalServerAction,
-                    fallbackUrl: widget.site.url,
-                  ),
+                Expanded(child: project),
+                const SizedBox(width: 28),
+                Expanded(child: versions),
               ],
-            ),
+            );
+          }),
           if (widget.serverHealths.isNotEmpty)
             _DetailSection(
               title: 'Server status',
@@ -314,32 +438,10 @@ class _SiteCardState extends State<SiteCard> {
                 ),
               ],
             ),
-          _DetailSection(
-            title: 'Versions',
-            children: [_Versions(site: widget.site)],
-          ),
-          if (widget.site.versionChecking || widget.site.versionCheck != null)
+          if (composer && check.hasUpdateLists)
             _DetailSection(
-              title: 'Checks',
-              children: [
-                if (widget.site.versionChecking)
-                  const Tooltip(
-                    message: 'Checking versions and advisories…',
-                    child: _VersionSpinner(),
-                  )
-                else if (widget.site.versionCheck case final check?)
-                  _VersionCheckDetails(check: check),
-              ],
-            ),
-          if (widget.site.repoStatus != null)
-            _DetailSection(
-              title: 'Repository',
-              children: [_status(context)],
-            ),
-          if (actions.isNotEmpty)
-            _DetailSection(
-              title: 'Actions',
-              children: [SiteActionBar(actions: actions)],
+              title: 'Updates',
+              children: [_VersionCheckDetails(check: check, summary: false)],
             ),
         ],
       ),
@@ -668,7 +770,14 @@ class _IncompleteBanner extends StatelessWidget {
 class _VersionCheckDetails extends StatelessWidget {
   final ProjectVersion check;
 
-  const _VersionCheckDetails({required this.check});
+  /// The check's badges, error and Symfony version.
+  final bool summary;
+
+  /// The collapsible advisory and outdated lists.
+  final bool lists;
+
+  const _VersionCheckDetails(
+      {required this.check, this.summary = true, this.lists = true});
 
   @override
   Widget build(BuildContext context) {
@@ -679,42 +788,48 @@ class _VersionCheckDetails extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Version / security check',
-          style: theme.textTheme.labelSmall
-              ?.copyWith(color: colors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 4),
-        // The collapsed header only shows icons; the labelled badges belong here.
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: versionCheckBadges(context, check),
-        ),
-        if (check.error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(check.error!,
-                style:
-                    theme.textTheme.bodySmall?.copyWith(color: colors.error)),
+        if (summary) ...[
+          Text(
+            'Version / security check',
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: colors.onSurfaceVariant),
           ),
-        if (check.hasComposer) ...[
-          if (check.repoPath.isNotEmpty)
-            _DetailRow(label: 'Local repo', value: check.repoPath),
-          if (check.phpConstraint != null)
-            _DetailRow(label: 'PHP constraint', value: check.phpConstraint!),
+          const SizedBox(height: 4),
+          // The collapsed header only shows icons; the labelled badges belong here.
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children:
+                versionCheckBadges(context, check, withUpdateLists: false),
+          ),
+          if (check.error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(check.error!,
+                  style:
+                      theme.textTheme.bodySmall?.copyWith(color: colors.error)),
+            ),
           // An outdated Symfony is already in the full "current → latest"
           // badge above; show this row only when no upgrade was reported.
-          if (check.symfony != null &&
+          if (check.hasComposer &&
+              check.symfony != null &&
               (latest == null || latest == check.symfony))
             _DetailRow(label: 'Symfony', value: check.symfony!),
+          if (check.hasComposer &&
+              check.directOutdated.isEmpty &&
+              check.advisories.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('All direct dependencies are current.'),
+            ),
+        ],
+        if (lists && check.hasComposer) ...[
           if (check.advisories.isNotEmpty) ...[
-            const SizedBox(height: 6),
             // Collapsed by default: the badge above already carries the count,
             // so the title only names the section.
             _CollapsibleSection(
-              title: 'URGENT: security advisories',
-              urgent: true,
+              title: updateListBadge(context, check, UpdateList.advisories,
+                  withTooltip: false)!,
               children: [
                 for (final advisory in check.advisories)
                   _AdvisoryLine(advisory: advisory),
@@ -722,9 +837,9 @@ class _VersionCheckDetails extends StatelessWidget {
             ),
           ],
           if (check.directOutdated.isNotEmpty) ...[
-            const SizedBox(height: 6),
             _CollapsibleSection(
-              title: 'Outdated packages',
+              title: updateListBadge(context, check, UpdateList.packages,
+                  withTooltip: false)!,
               children: [
                 for (final package in check.directOutdated)
                   _PackageLine(package: package),
@@ -732,9 +847,9 @@ class _VersionCheckDetails extends StatelessWidget {
             ),
           ],
           if (check.outdatedAssets.isNotEmpty) ...[
-            const SizedBox(height: 6),
             _CollapsibleSection(
-              title: 'Outdated assets',
+              title: updateListBadge(context, check, UpdateList.assets,
+                  withTooltip: false)!,
               children: [
                 for (final asset in check.outdatedAssets)
                   _AssetLine(asset: asset),
@@ -742,52 +857,30 @@ class _VersionCheckDetails extends StatelessWidget {
             ),
           ],
           if (check.outdatedRecipes.isNotEmpty) ...[
-            const SizedBox(height: 6),
             _CollapsibleSection(
-              title: 'Outdated recipes',
+              title: updateListBadge(context, check, UpdateList.recipes,
+                  withTooltip: false)!,
               children: [
                 for (final recipe in check.outdatedRecipes)
                   _RecipeLine(recipe: recipe),
               ],
             ),
           ],
-          if (check.directOutdated.isEmpty && check.advisories.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text('All direct dependencies are current.'),
-            ),
         ],
       ],
     );
   }
 }
 
-class _SubTitle extends StatelessWidget {
-  final String text;
-  final bool urgent;
-
-  const _SubTitle(this.text, {this.urgent = false});
-
-  @override
-  Widget build(BuildContext context) => Text(
-        text,
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: urgent ? Theme.of(context).colorScheme.error : null,
-        ),
-      );
-}
-
 /// A security detail whose lines can be opened on demand. Collapsed by default
 /// so a row with many advisories or packages stays short.
 class _CollapsibleSection extends StatelessWidget {
-  final String title;
-  final bool urgent;
+  /// The header: the badge that counts the items in the list.
+  final Widget title;
   final List<Widget> children;
 
   const _CollapsibleSection({
     required this.title,
-    this.urgent = false,
     required this.children,
   });
 
@@ -797,7 +890,8 @@ class _CollapsibleSection extends StatelessWidget {
         childrenPadding: const EdgeInsets.only(left: 4, bottom: 2),
         dense: true,
         visualDensity: VisualDensity.compact,
-        title: _SubTitle(title, urgent: urgent),
+        minTileHeight: 34,
+        title: Align(alignment: Alignment.centerLeft, child: title),
         children: children,
       );
 }
@@ -903,130 +997,44 @@ class _LinkDetailRow extends StatelessWidget {
 }
 
 /// The local dev server of one Symfony project, with its start/stop scripts.
-class _LocalServerControls extends StatefulWidget {
-  final LocalServerStatusReader status;
-  final Future<void> Function(LocalServerAction action)? onAction;
+/// That the project's local dev server runs, and where; nothing when it doesn't. Its Start, Stop and
+/// Open buttons are in the details' action bar.
+class _LocalServerStatusBadge extends StatelessWidget {
+  final Future<LocalServerStatus> status;
 
-  /// Used when the local server is not running or does not report an address.
-  final String fallbackUrl;
-
-  const _LocalServerControls({
-    required this.status,
-    this.onAction,
-    required this.fallbackUrl,
-  });
-
-  @override
-  State<_LocalServerControls> createState() => _LocalServerControlsState();
-}
-
-class _LocalServerControlsState extends State<_LocalServerControls> {
-  late Future<LocalServerStatus> _status = widget.status();
-  bool _busy = false;
-
-  Future<void> _run(LocalServerAction action) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await widget.onAction?.call(action);
-    } finally {
-      setState(() {
-        _status = widget.status();
-        _busy = false;
-      });
-    }
-  }
+  const _LocalServerStatusBadge({required this.status});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return FutureBuilder<LocalServerStatus>(
-      future: _status,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: FutureBuilder<LocalServerStatus>(
+        future: status,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return InfoBadge(
+              icon: Icons.dns_outlined,
+              text: 'Local status unavailable',
+              tooltip: '${snapshot.error}',
+              background: colors.errorContainer,
+              foreground: colors.onErrorContainer,
+            );
+          }
+          // Only a running server is worth a line; a stopped one shows
+          // nothing here (Start local server is in the action bar).
+          final status = snapshot.data;
+          if (status == null || !status.running) return const SizedBox.shrink();
           return InfoBadge(
-            icon: Icons.dns_outlined,
-            text: 'Local status unavailable',
-            tooltip: '${snapshot.error}',
-            background: colors.errorContainer,
-            foreground: colors.onErrorContainer,
+            icon: Icons.play_circle_outline,
+            text:
+                'Running locally${status.url == null ? '' : ' · ${status.url}'}',
+            tooltip: !status.canStart && !status.canStop
+                ? 'No bin/start or bin/stop script in this project.'
+                : null,
           );
-        }
-        if (!snapshot.hasData) return const SizedBox.shrink();
-
-        final status = snapshot.data!;
-        final warning = _warningColors(context);
-        final runningBadge = InfoBadge(
-          icon: status.running
-              ? Icons.play_circle_outline
-              : Icons.stop_circle_outlined,
-          text: status.running ? 'Running locally' : 'Not running locally',
-          tooltip: [
-            if (status.url != null) 'Address: ${status.url}',
-            if (!status.canStart && !status.canStop)
-              'No bin/start or bin/stop script in this project.',
-          ].join('\n'),
-          background: status.running ? null : warning.$1,
-          foreground: status.running ? null : warning.$2,
-        );
-
-        final start = status.canStart && !status.running
-            ? FilledButton.tonalIcon(
-                onPressed: _busy || widget.onAction == null
-                    ? null
-                    : () => _run(LocalServerAction.start),
-                icon: _busy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.play_arrow, size: 18),
-                label: const Text('Start'),
-              )
-            : null;
-        final stop = status.canStop && status.running
-            ? FilledButton.tonalIcon(
-                onPressed: _busy || widget.onAction == null
-                    ? null
-                    : () => _run(LocalServerAction.stop),
-                icon: _busy
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.stop, size: 18),
-                label: const Text('Stop'),
-              )
-            : null;
-
-        final openUrl = status.url ?? widget.fallbackUrl;
-        final open = status.running && openUrl.isNotEmpty
-            ? Link(
-                uri: Uri.parse(openUrl),
-                builder: (context, followLink) => FilledButton.tonalIcon(
-                  onPressed: followLink,
-                  icon: const Icon(Icons.open_in_new, size: 18),
-                  label: Text(openUrl),
-                ),
-              )
-            : null;
-
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            runningBadge,
-            if (start != null) start,
-            if (stop != null) stop,
-            if (open != null) open,
-          ],
-        );
-      },
+        },
+      ),
     );
   }
 }
@@ -1200,25 +1208,85 @@ class _RecipeLine extends StatelessWidget {
 
 /// Badges shared by the collapsed row and the expanded details. [iconOnly]
 /// keeps the header to a single symbol; the expanded row shows the full text.
-List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
-    {bool iconOnly = false}) {
+/// The badge that names one kind of update list, with its count: the
+/// advisories, outdated packages, outdated assets or outdated recipes. Null when
+/// that list is empty. In the expanded details it is the list's header.
+InfoBadge? updateListBadge(
+    BuildContext context, ProjectVersion check, UpdateList list,
+    {bool iconOnly = false, bool withTooltip = true}) {
   final colors = Theme.of(context).colorScheme;
   final error = (colors.errorContainer, colors.onErrorContainer);
   final warning = _warningColors(context);
+  String? tip(String text) => withTooltip ? text : null;
 
-  final badges = <Widget>[
-    if (check.advisories.isNotEmpty)
-      InfoBadge(
+  return switch (list) {
+    UpdateList.advisories when check.advisories.isNotEmpty => InfoBadge(
         icon: Icons.warning_amber,
         text: 'URGENT: ${advisoryCount(check.advisories.length)}',
-        tooltip: check.advisories
+        tooltip: tip(check.advisories
             .map((advisory) => '${advisory.package}: ${advisory.id}')
-            .join('\n'),
+            .join('\n')),
         background: error.$1,
         foreground: error.$2,
         dense: true,
         iconOnly: iconOnly,
       ),
+    UpdateList.packages
+        when check.hasComposer && check.directOutdated.isNotEmpty =>
+      InfoBadge(
+        icon: Icons.update,
+        text: countLabel(check.directOutdated.length, 'outdated package'),
+        tooltip: tip(check.directOutdated
+            .map((package) =>
+                '${package.name} ${package.version} → ${package.latest}')
+            .join('\n')),
+        background: warning.$1,
+        foreground: warning.$2,
+        dense: true,
+        iconOnly: iconOnly,
+      ),
+    UpdateList.assets when check.outdatedAssets.isNotEmpty => InfoBadge(
+        icon: Icons.image_outlined,
+        text: countLabel(check.outdatedAssets.length, 'outdated asset'),
+        tooltip: tip(check.outdatedAssets
+            .map((asset) => '${asset.name} ${asset.current} → ${asset.latest}')
+            .join('\n')),
+        background: warning.$1,
+        foreground: warning.$2,
+        dense: true,
+        iconOnly: iconOnly,
+      ),
+    UpdateList.recipes when check.outdatedRecipes.isNotEmpty => InfoBadge(
+        icon: Icons.extension_outlined,
+        text: countLabel(check.outdatedRecipes.length, 'outdated recipe'),
+        tooltip: tip(check.outdatedRecipes
+            .map((recipe) => '${recipe.package} (${recipe.status})')
+            .join('\n')),
+        background: warning.$1,
+        foreground: warning.$2,
+        dense: true,
+        iconOnly: iconOnly,
+      ),
+    _ => null,
+  };
+}
+
+/// The four update lists, in the order the badges and the details show them.
+enum UpdateList { advisories, packages, assets, recipes }
+
+/// The check's badges. With [withUpdateLists] false the four list badges are
+/// left out: the expanded details show them as the headers of their lists.
+List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
+    {bool iconOnly = false, bool withUpdateLists = true}) {
+  final colors = Theme.of(context).colorScheme;
+  final error = (colors.errorContainer, colors.onErrorContainer);
+  final warning = _warningColors(context);
+  InfoBadge? list(UpdateList kind) => withUpdateLists
+      ? updateListBadge(context, check, kind, iconOnly: iconOnly)
+      : null;
+
+  final badges = <Widget>[
+    if (list(UpdateList.advisories) case final badge?) badge,
     if (check.symfonyLatest case final latest?)
       if (check.symfony != null && latest != check.symfony)
         InfoBadge(
@@ -1229,43 +1297,9 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
           dense: true,
           iconOnly: iconOnly,
         ),
-    if (check.hasComposer && check.directOutdated.isNotEmpty)
-      InfoBadge(
-        icon: Icons.update,
-        text: countLabel(check.directOutdated.length, 'outdated package'),
-        tooltip: check.directOutdated
-            .map((package) =>
-                '${package.name} ${package.version} → ${package.latest}')
-            .join('\n'),
-        background: warning.$1,
-        foreground: warning.$2,
-        dense: true,
-        iconOnly: iconOnly,
-      ),
-    if (check.outdatedAssets.isNotEmpty)
-      InfoBadge(
-        icon: Icons.image_outlined,
-        text: countLabel(check.outdatedAssets.length, 'outdated asset'),
-        tooltip: check.outdatedAssets
-            .map((asset) => '${asset.name} ${asset.current} → ${asset.latest}')
-            .join('\n'),
-        background: warning.$1,
-        foreground: warning.$2,
-        dense: true,
-        iconOnly: iconOnly,
-      ),
-    if (check.outdatedRecipes.isNotEmpty)
-      InfoBadge(
-        icon: Icons.extension_outlined,
-        text: countLabel(check.outdatedRecipes.length, 'outdated recipe'),
-        tooltip: check.outdatedRecipes
-            .map((recipe) => '${recipe.package} (${recipe.status})')
-            .join('\n'),
-        background: warning.$1,
-        foreground: warning.$2,
-        dense: true,
-        iconOnly: iconOnly,
-      ),
+    if (list(UpdateList.packages) case final badge?) badge,
+    if (list(UpdateList.assets) case final badge?) badge,
+    if (list(UpdateList.recipes) case final badge?) badge,
     if (check.status == ProjectVersionStatus.noComposer)
       InfoBadge(
         icon: Icons.folder_off_outlined,
@@ -1285,7 +1319,7 @@ List<Widget> versionCheckBadges(BuildContext context, ProjectVersion check,
   ];
 
   // A successful check with nothing to report is a single quiet badge.
-  if (badges.isEmpty) {
+  if (badges.isEmpty && (withUpdateLists || !check.hasUpdateLists)) {
     return [
       InfoBadge(
         icon: Icons.verified_outlined,

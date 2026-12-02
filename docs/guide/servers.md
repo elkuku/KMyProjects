@@ -61,7 +61,7 @@ second site list in the status pane:
 
 - A project that is on a server gets **HTTP**, **deploy** and **CRITICAL** badges for each matching
   environment (matched by server and address or site name). On a KMyServer its row has **Releases**
-  and **Roll back** buttons; the expanded details add the four logs and **Remove site**. A Plesk
+  and **Roll back** buttons; the expanded details add a **Logs** menu (deploy, app, PHP, Caddy) and **Remove site**. A Plesk
   match only shows the badges and the derived address.
 - A KMyServer site without a local project appears at the end of the list as a temporary row,
   marked *not in the projects* when expanded. Nothing is saved for it; it disappears when another

@@ -391,8 +391,16 @@ void main() {
       await expandRow(tester, 'Shop');
       expect(find.text('Releases on VM 2…'), findsOneWidget);
       expect(find.text('Roll back on VM 2…'), findsOneWidget);
-      expect(find.text('Deploy log on VM 1…'), findsOneWidget);
-      expect(find.text('Deploy log on VM 2…'), findsOneWidget);
+      // Each server's four logs share one menu.
+      expect(find.text('Deploy log on VM 1…'), findsNothing);
+      for (final vm in ['VM 1', 'VM 2']) {
+        await tester.tap(find.byTooltip('Logs on $vm'));
+        await tester.pumpAndSettle();
+        expect(find.text('Deploy log on $vm…'), findsOneWidget);
+        expect(find.text('Caddy log on $vm…'), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+      }
 
       await openOpenInMenu(tester, 'Shop');
       // The first environment is the main address: Open in browser covers it.

@@ -261,17 +261,18 @@ void main() {
     expect(find.text('URGENT: 1 security advisory'), findsNothing);
 
     // Both lists start collapsed; open each one to see the full report.
-    expect(find.text('URGENT: security advisories'), findsOneWidget);
-    expect(find.text('Outdated packages'), findsOneWidget);
+    // The count badges are the headers of their collapsed lists, shown once.
+    expect(find.text('URGENT: security advisories'), findsNothing);
+    expect(find.text('Outdated packages'), findsNothing);
     expect(find.textContaining('CVE-2026-133745'), findsNothing);
     expect(find.textContaining('symfony/http-kernel'), findsNothing);
 
-    await tester.tap(find.text('URGENT: security advisories'));
+    await tester.tap(find.text('URGENT: 1 advisory'));
     await tester.pumpAndSettle();
     expect(find.textContaining('CVE-2026-133745'), findsOneWidget);
     expect(find.text('Affected: >=8.0,<8.1.12'), findsOneWidget);
 
-    await tester.tap(find.text('Outdated packages'));
+    await tester.tap(find.text('1 outdated package'));
     await tester.pumpAndSettle();
     expect(find.textContaining('symfony/http-kernel'), findsOneWidget);
     // The indirect Twig update is hidden from the warning and its list.
@@ -280,15 +281,13 @@ void main() {
 
     expect(find.text('1 outdated asset'), findsOneWidget);
     expect(find.text('1 outdated recipe'), findsOneWidget);
-    expect(find.text('Outdated assets'), findsOneWidget);
-    expect(find.text('Outdated recipes'), findsOneWidget);
 
-    await tester.tap(find.text('Outdated assets'));
+    await tester.tap(find.text('1 outdated asset'));
     await tester.pumpAndSettle();
     expect(find.textContaining('bootstrap'), findsOneWidget);
     expect(find.textContaining('5.2.0 → 5.3.0'), findsOneWidget);
 
-    await tester.tap(find.text('Outdated recipes'));
+    await tester.tap(find.text('1 outdated recipe'));
     await tester.pumpAndSettle();
     expect(find.textContaining('symfony/framework-bundle'), findsWidgets);
     expect(find.textContaining('update available'), findsOneWidget);
