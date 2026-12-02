@@ -88,7 +88,7 @@ second site list in the status pane:
 
   **Backups on this computer** are listed below the server's, under **On this computer**. They
   come from the app-wide **Local backup folder** (server menu → **Local backup folder…**, default
-  `~/Backups`), laid out as `pull-server-backup.sh` writes them: `<host>/db/<date>/pg-<name>.dump`.
+  `~/backups`), laid out as `pull-server-backup.sh` writes them: `<host>/db/<date>/pg-<name>.dump`.
   Only the project's own database is listed: its **Backup database name** (Edit project, e.g.
   `admin_atacames` for a Plesk database), or the site name when that is empty. A local backup is
   never preselected. When you pick one, it is uploaded with `rsync` as root to

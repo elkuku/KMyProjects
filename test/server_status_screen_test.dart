@@ -675,7 +675,7 @@ void main() {
       host: 'server.elkuku.dev',
       date: '2026-12-01',
       file: 'pg-shop.dump',
-      path: '/home/me/Backups/server.elkuku.dev/db/2026-12-01/pg-shop.dump',
+      path: '/home/me/backups/server.elkuku.dev/db/2026-12-01/pg-shop.dump',
     );
 
     final calls = <List<String>>[];
@@ -727,7 +727,7 @@ void main() {
     expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
     // The default stays the server's newest; the local dump is listed apart.
     expect(find.text('2026-11-27 · pg-shop.dump'), findsOneWidget);
-    expect(asked, [('~/Backups', 'shop')]);
+    expect(asked, [('~/backups', 'shop')]);
     await tester.tap(find.text('Import a backup'));
     await tester.pumpAndSettle();
     expect(find.text('On the server'), findsOneWidget);

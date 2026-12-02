@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'local_backups.dart';
 import 'server.dart';
 
 /// App preferences, kept in preferences.json next to the site settings.
@@ -65,12 +66,13 @@ class Preferences {
   }
 
   /// The app-wide folder holding the workstation's local backups
-  /// (`<host>/db/<date>/pg-<name>.dump`); `~/Backups` when nothing is saved.
+  /// (`<host>/db/<date>/pg-<name>.dump`); [LocalDbBackups.defaultFolder] when
+  /// nothing is saved.
   Future<String> readLocalBackupFolder() async {
     final folder = (await _read())['localBackupFolder'];
     return folder is String && folder.trim().isNotEmpty
         ? folder.trim()
-        : '~/Backups';
+        : LocalDbBackups.defaultFolder;
   }
 
   Future<void> writeLocalBackupFolder(String folder) async {

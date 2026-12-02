@@ -37,7 +37,7 @@ class LocalDbDump {
 
 /// Finds a project's dumps in the local backup folder (an app-wide setting).
 class LocalDbBackups {
-  static const defaultFolder = '~/Backups';
+  static const defaultFolder = '~/backups';
   static const uploadBase = '/var/backups/site-import';
 
   static final RegExp _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');
