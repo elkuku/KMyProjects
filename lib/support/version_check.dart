@@ -195,11 +195,18 @@ class OutdatedAsset {
   final String latest;
   final String status;
 
+  /// The registry's newest version when the project's `minimum_release_age`
+  /// rule withholds it ("too new" to install); empty without such a rule.
+  /// Then [latest] names the newest eligible version and `importmap:update`
+  /// will not install the withheld one.
+  final String withheld;
+
   const OutdatedAsset({
     required this.name,
     this.current = '',
     this.latest = '',
     this.status = '',
+    this.withheld = '',
   });
 
   factory OutdatedAsset.fromJson(Map<String, dynamic> json) => OutdatedAsset(
@@ -207,7 +214,18 @@ class OutdatedAsset {
         current: _version(json['current']),
         latest: _version(json['latest']),
         status: _string(json['latest-status']),
+        // Only present when the project sets a minimum release age.
+        withheld: _version(json['withheld']),
       );
+
+  /// True when a newer version exists but is held back by the rule: too new.
+  bool get isWithheld => withheld.isNotEmpty;
+
+  /// The full line shown for this asset, e.g. `5.2.0 → 5.3.0` or, when the
+  /// update is withheld, `5.3.0 → 6.0.1 (withheld: too new)`.
+  String get changeLine => isWithheld
+      ? '$current → $withheld (withheld: too new)'
+      : '$current → $latest';
 }
 
 /// One outdated Symfony Flex recipe from `composer recipes --outdated`.

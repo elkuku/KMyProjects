@@ -1171,7 +1171,7 @@ class _AssetLine extends StatelessWidget {
             ),
             Expanded(
               child: Text(
-                '${asset.current} → ${asset.latest}',
+                asset.changeLine,
                 style: const TextStyle(fontSize: 12),
               ),
             ),
@@ -1249,7 +1249,7 @@ InfoBadge? updateListBadge(
         icon: Icons.image_outlined,
         text: countLabel(check.outdatedAssets.length, 'outdated asset'),
         tooltip: tip(check.outdatedAssets
-            .map((asset) => '${asset.name} ${asset.current} → ${asset.latest}')
+            .map((asset) => '${asset.name} ${asset.changeLine}')
             .join('\n')),
         background: warning.$1,
         foreground: warning.$2,

@@ -43,6 +43,34 @@ final secondSite = Site(
   ],
 );
 
+/// One project whose only asset update is withheld by `minimum_release_age`:
+/// the registry's newest version is too new to install.
+VersionReport withheldReport() => VersionReport(
+      generatedAt: DateTime.utc(2026, 11, 29, 15),
+      server: const ServerVersion(
+        host: 'server.elkuku.dev',
+        os: 'Debian GNU/Linux 13 (trixie)',
+        plesk: 'Product version: Plesk Obsidian 18.0.82.5',
+      ),
+      projects: [
+        ProjectVersion(
+          name: '4E Ecuador',
+          repoPath: '/home/elkuku/repos/4e-website',
+          phpConstraint: '>=8.4',
+          symfony: '8.1.11',
+          outdatedAssets: const [
+            OutdatedAsset(
+              name: 'bootstrap',
+              current: '5.3.0',
+              latest: '5.3.0',
+              status: 'withheld',
+              withheld: '6.0.1',
+            ),
+          ],
+        ),
+      ],
+    );
+
 VersionReport report() => VersionReport(
       generatedAt: DateTime.utc(2026, 11, 29, 15),
       server: const ServerVersion(
@@ -291,6 +319,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('symfony/framework-bundle'), findsWidgets);
     expect(find.textContaining('update available'), findsOneWidget);
+  });
+
+  testWidgets('a withheld asset names the version that is too new',
+      (tester) async {
+    await showApp(tester, check: () async => withheldReport());
+
+    // The collapsed tooltip shows the withheld version, not current → current.
+    expect(
+      tooltipContaining('bootstrap 5.3.0 → 6.0.1 (withheld: too new)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Show details').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1 outdated asset'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('bootstrap'), findsOneWidget);
+    expect(
+      find.text('5.3.0 → 6.0.1 (withheld: too new)'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('refresh reruns the checks and keeps the rows in place',

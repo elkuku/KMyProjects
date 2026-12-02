@@ -320,6 +320,57 @@ void main() {
       expect(project.outdatedRecipes.single.status, 'update available');
     });
 
+    test('an asset withheld by the minimum release age keeps its version',
+        () async {
+      final dir = await Directory.systemTemp.createTemp('version-check-hold-');
+      addTearDown(() => dir.delete(recursive: true));
+      await File('${dir.path}/composer.json').writeAsString(jsonEncode({
+        'require': {'php': '>=8.4', 'symfony/flex': '^2.0'},
+      }));
+      await File('${dir.path}/composer.lock').writeAsString(jsonEncode({
+        'packages': [
+          {'name': 'symfony/http-kernel', 'version': 'v8.1.11'},
+        ],
+      }));
+      await File('${dir.path}/importmap.php').writeAsString('');
+
+      final api = VersionCheckApi(
+        run: (executable, arguments, onOutput, {workingDirectory}) async {
+          if (executable == 'php') {
+            // importmap:outdated names the version the release-age rule holds back.
+            onOutput(jsonEncode([
+              {
+                'name': 'bootstrap',
+                'current': '5.3.0',
+                'latest': '5.3.0',
+                'latest-status': 'withheld',
+                'withheld': '6.0.1',
+              }
+            ]));
+            return 1;
+          }
+          if (arguments.contains('recipes')) {
+            return 1;
+          }
+          if (arguments.contains('outdated')) {
+            onOutput(jsonEncode(outdatedJson));
+          } else {
+            onOutput(jsonEncode(auditJson));
+          }
+          return 0;
+        },
+      );
+
+      final project = await api.checkProject(siteAt(dir.path));
+
+      final asset = project.outdatedAssets.single;
+      expect(asset.status, 'withheld');
+      expect(asset.latest, '5.3.0'); // newest eligible: no update to install
+      expect(asset.withheld, '6.0.1'); // too new, kept out of reach
+      expect(asset.isWithheld, isTrue);
+      expect(asset.changeLine, '5.3.0 → 6.0.1 (withheld: too new)');
+    });
+
     test('marks a project without composer.lock, not an error', () async {
       final dir = await Directory.systemTemp.createTemp('version-check-none-');
       addTearDown(() => dir.delete(recursive: true));
