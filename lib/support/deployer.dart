@@ -36,6 +36,29 @@ Future<int> runCommand(String executable, List<String> arguments,
   return exitCode;
 }
 
+/// Runs a command with [input] on its stdin (e.g. a secrets file, which must not
+/// appear on a command line); reports each output line, returns the exit code.
+typedef RunInputFunction = Future<int> Function(String executable,
+    List<String> arguments, String input, void Function(String line) onOutput);
+
+Future<int> runCommandWithInput(String executable, List<String> arguments,
+    String input, void Function(String line) onOutput) async {
+  final process = await Process.start(executable, arguments,
+      environment: Deployer.gitEnvironment(Platform.environment));
+  final done = Future.wait([
+    for (final stream in [process.stdout, process.stderr])
+      stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .forEach(onOutput),
+  ]);
+  process.stdin.write(input);
+  await process.stdin.close();
+  final exitCode = await process.exitCode;
+  await done;
+  return exitCode;
+}
+
 /// Rolls a KMyServer site back to its previous release; reports each output line,
 /// returns the exit code.
 typedef RollbackFunction = Future<int> Function(

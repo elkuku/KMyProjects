@@ -19,6 +19,7 @@ import 'support/version_check.dart';
 import 'screens/changes_screen.dart';
 import 'screens/server_status_screen.dart';
 import 'support/server_health.dart' show ServerHealth, SiteHealth;
+import 'widgets/env_editor_dialog.dart';
 import 'widgets/deploy_dialog.dart';
 import 'widgets/deploy_to_server_dialog.dart';
 import 'widgets/environments_dialog.dart';
@@ -1269,6 +1270,12 @@ class _MyHomePageState extends State<MyHomePage> {
         ));
       }
       actions.add(SiteRowAction(
+        Icons.key_outlined,
+        label('Edit .env.local', server),
+        () => _editEnv(server, health),
+        place: SiteActionPlace.details,
+      ));
+      actions.add(SiteRowAction(
         Icons.delete_outline,
         'Remove site on ${server.name}…',
         () => _runServerAction(ServerAction.remove, server, health),
@@ -1349,6 +1356,15 @@ class _MyHomePageState extends State<MyHomePage> {
 
   /// Buttons for a site that exists only on [server]. Nothing about it is written
   /// to the project settings.
+  /// Edits the site's shared/.env.local on a KMyServer (site-env show/save).
+  Future<void> _editEnv(Server server, SiteHealth health) => showEnvEditorDialog(
+        context,
+        server: server,
+        siteName: health.name,
+        run: services.run,
+        runInput: services.runInput,
+      );
+
   List<SiteRowAction> _serverSiteActions(Server server, SiteHealth health) => [
         SiteRowAction(
           Icons.refresh,
@@ -1373,6 +1389,12 @@ class _MyHomePageState extends State<MyHomePage> {
             place: SiteActionPlace.details,
             menu: 'Logs',
           ),
+        SiteRowAction(
+          Icons.key_outlined,
+          'Edit .env.local…',
+          () => _editEnv(server, health),
+          place: SiteActionPlace.details,
+        ),
         SiteRowAction(
           Icons.delete_outline,
           'Remove site…',

@@ -77,6 +77,9 @@ class AppServices {
   /// Checks and fixes each local project's committed `project_id`.
   final ProjectIdCheck projectIds;
 
+  /// Runs a command with text on its stdin (site-env save).
+  final RunInputFunction runInput;
+
   /// A database's dumps in the local backup folder (folder, database name).
   final Future<List<LocalDbDump>> Function(String folder, String name)
       findLocalDumps;
@@ -102,6 +105,7 @@ class AppServices {
     GitHubRepoLookup? listGitHubRepos,
     Future<DateTime?> Function(String repoPath)? upstreamTime,
     ProjectIdCheck? projectIds,
+    RunInputFunction? runInput,
     Future<List<LocalDbDump>> Function(String folder, String name)?
         findLocalDumps,
   })  : settings = settings ?? Settings(),
@@ -128,6 +132,7 @@ class AppServices {
         listGitHubRepos = listGitHubRepos ?? lookupGitHubRepos,
         upstreamTime = upstreamTime ?? RepoStatus.upstreamCommitTime,
         projectIds = projectIds ?? const ProjectIdCheck(),
+        runInput = runInput ?? runCommandWithInput,
         findLocalDumps = findLocalDumps ?? LocalDbBackups.find;
 
   /// Local development servers (Caddy's local CA on the test VM, the Symfony CLI) use their
