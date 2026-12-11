@@ -4,9 +4,14 @@ import 'dart:io';
 import 'deployer.dart';
 import 'server.dart';
 import 'server_health.dart';
+import 'server_metrics.dart';
 
 /// Reads a server's status over SSH. Commands are fixed: no free-form input is sent.
 typedef FetchServerHealth = Future<ServerHealth> Function(Server server);
+
+/// Reads a KMyServer's monitoring history over SSH (`server-metrics --json <range>`).
+typedef FetchServerMetrics = Future<ServerMetrics> Function(
+    Server server, MetricsRange range);
 
 class ServerApi {
   final RunFunction run;
@@ -50,6 +55,31 @@ class ServerApi {
     }
 
     return ServerHealth.fromJson(_json(output));
+  }
+
+  /// Runs the installed, read-only `server-metrics --json <range>` as root on [server]. The
+  /// range is one of the fixed [MetricsRange] values.
+  Future<ServerMetrics> metrics(Server server, MetricsRange range) async {
+    if (!server.isKMyServer) {
+      throw ArgumentError.value(server.name, 'server', 'No SSH host is set');
+    }
+
+    final output = <String>[];
+    final exitCode = await run(
+      'ssh',
+      server.sshArgs('root', [
+        '/usr/local/sbin/server-metrics',
+        '--json',
+        range.arg,
+      ]),
+      output.add,
+    );
+    if (exitCode != 0) {
+      throw Exception(
+          'server-metrics failed (exit $exitCode)\n${output.join('\n')}');
+    }
+
+    return ServerMetrics.fromJson(_json(output));
   }
 
   /// Runs the fixed, read-only Plesk script with the server's SSH target as its only argument.

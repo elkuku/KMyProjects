@@ -46,6 +46,9 @@ class AppServices {
   /// Reads a server's report; the status screen replaces this in tests.
   final FetchServerHealth fetchServerHealth;
 
+  /// Reads a KMyServer's monitoring history; tests replace this with sample data.
+  final FetchServerMetrics fetchServerMetrics;
+
   /// Runs the read-only version/security checks; tests replace this with sample data.
   final CheckVersions checkVersions;
 
@@ -95,6 +98,7 @@ class AppServices {
     PushFunction? push,
     RollbackFunction? rollback,
     FetchServerHealth? fetchServerHealth,
+    FetchServerMetrics? fetchServerMetrics,
     CheckVersions? checkVersions,
     LocalServerStatusFunction? localServerStatus,
     LocalServerActionFunction? localServerAction,
@@ -119,6 +123,7 @@ class AppServices {
         push = push ?? Deployer().push,
         rollback = rollback ?? Deployer().rollback,
         fetchServerHealth = fetchServerHealth ?? ServerApi().health,
+        fetchServerMetrics = fetchServerMetrics ?? ServerApi().metrics,
         checkVersions = checkVersions ?? VersionCheckApi().checkAll,
         localServerStatus = localServerStatus ?? LocalServer.status,
         localServerAction = localServerAction ?? LocalServer.run,

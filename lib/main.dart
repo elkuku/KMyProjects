@@ -18,6 +18,7 @@ import 'support/site.dart';
 import 'support/site_info.dart';
 import 'support/version_check.dart';
 import 'screens/changes_screen.dart';
+import 'screens/monitoring_screen.dart';
 import 'screens/server_status_screen.dart';
 import 'support/server_health.dart' show ServerHealth, SiteHealth;
 import 'widgets/env_editor_dialog.dart';
@@ -1694,6 +1695,7 @@ class _MyHomePageState extends State<MyHomePage> {
   Widget _body(BuildContext context) {
     if (!loaded) return const Center(child: CircularProgressIndicator());
     if (view == MainView.projects) return _siteList(context);
+    if (view == MainView.monitoring) return _monitoring(context);
 
     final server = _active;
     if (server == null ||
@@ -1708,6 +1710,42 @@ class _MyHomePageState extends State<MyHomePage> {
           child: _statusPane(server),
         ),
       ),
+    );
+  }
+
+  /// The selected KMyServer's history (server-metrics); Plesk servers have no collectors.
+  Widget _monitoring(BuildContext context) {
+    final server = _active;
+    if (server == null || !server.isKMyServer) {
+      final theme = Theme.of(context);
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.monitor_heart_outlined,
+                size: 48, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(height: 12),
+            Text(
+              server == null
+                  ? 'No server selected'
+                  : '${server.name} has no monitoring',
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              server == null
+                  ? 'Choose a server in the server menu to see its history.'
+                  : 'Monitoring needs a KMyServer with server-metrics installed.',
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+    return MonitoringPanel(
+      key: ValueKey('monitoring-${server.name}'),
+      server: server,
+      fetch: services.fetchServerMetrics,
     );
   }
 
@@ -1749,13 +1787,19 @@ class _MyHomePageState extends State<MyHomePage> {
         future: report,
         builder: (context, snapshot) {
           final problems = snapshot.data?.warnings.length ?? 0;
+          // Labels only where they fit: from 800 px the app bar holds the icons alone.
+          final labels = MediaQuery.sizeOf(context).width >= 1100;
+          final serverTip = problems > 0
+              ? '$problems ${problems == 1 ? 'problem' : 'problems'} on ${server!.name}'
+              : 'Server';
           return SegmentedButton<MainView>(
             showSelectedIcon: false,
             segments: [
-              const ButtonSegment(
+              ButtonSegment(
                 value: MainView.projects,
-                icon: Icon(Icons.view_list_outlined),
-                label: Text('Projects'),
+                icon: const Icon(Icons.view_list_outlined),
+                label: labels ? const Text('Projects') : null,
+                tooltip: 'Projects',
               ),
               ButtonSegment(
                 value: MainView.server,
@@ -1764,10 +1808,14 @@ class _MyHomePageState extends State<MyHomePage> {
                   label: Text('$problems'),
                   child: const Icon(Icons.dns_outlined),
                 ),
-                label: const Text('Server'),
-                tooltip: problems > 0
-                    ? '$problems ${problems == 1 ? 'problem' : 'problems'} on ${server!.name}'
-                    : null,
+                label: labels ? const Text('Server') : null,
+                tooltip: serverTip,
+              ),
+              ButtonSegment(
+                value: MainView.monitoring,
+                icon: const Icon(Icons.monitor_heart_outlined),
+                label: labels ? const Text('Monitoring') : null,
+                tooltip: 'Monitoring',
               ),
             ],
             selected: {view},
@@ -1826,5 +1874,6 @@ class _MyHomePageState extends State<MyHomePage> {
   }
 }
 
-/// What the main window shows: the project list or the selected server.
-enum MainView { projects, server }
+/// What the main window shows: the project list, the selected server's status or its
+/// monitoring history.
+enum MainView { projects, server, monitoring }

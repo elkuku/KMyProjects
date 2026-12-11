@@ -111,7 +111,11 @@ void useCommittedGitHubProjectIds() {
 Future<void> showView(WidgetTester tester, MainView view) async {
   await tester.tap(find.descendant(
     of: find.byType(SegmentedButton<MainView>),
-    matching: find.text(view == MainView.projects ? 'Projects' : 'Server'),
+    matching: find.byIcon(switch (view) {
+      MainView.projects => Icons.view_list_outlined,
+      MainView.server => Icons.dns_outlined,
+      MainView.monitoring => Icons.monitor_heart_outlined,
+    }),
   ));
   await tester.pumpAndSettle();
 }
