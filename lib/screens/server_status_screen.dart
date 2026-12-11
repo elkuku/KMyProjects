@@ -583,9 +583,28 @@ String osWithoutKernel(String os) =>
           .firstMatch(uptime.trim());
   if (match == null) return null;
   return (
-    up: match.group(1)!.replaceAll(RegExp(r'\s+'), ' '),
+    up: formatUptime(match.group(1)!),
     load: match.group(2)!.trim(),
   );
+}
+
+/// uptime's "1 day, 3:42", "7:12" or "45 min" written out: "1 day 3 h 42 min", "7 h 12 min",
+/// "45 min". Anything else is returned as it came, with spaces tidied.
+String formatUptime(String up) {
+  final text = up.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final match = RegExp(
+          r'^(?:(\d+) days?,? ?)?(?:(\d+):(\d{2})|(\d+) min|(\d+) hrs?)?$')
+      .firstMatch(text);
+  if (text.isEmpty || match == null) return text;
+  final days = int.tryParse(match.group(1) ?? '') ?? 0;
+  final hours = int.tryParse(match.group(2) ?? match.group(5) ?? '') ?? 0;
+  final minutes = int.tryParse(match.group(3) ?? match.group(4) ?? '') ?? 0;
+  final parts = [
+    if (days > 0) '$days ${days == 1 ? 'day' : 'days'}',
+    if (hours > 0) '$hours h',
+    if (minutes > 0) '$minutes min',
+  ];
+  return parts.isEmpty ? '0 min' : parts.join(' ');
 }
 
 IconData _icon(ServerAction action) => switch (action.id) {

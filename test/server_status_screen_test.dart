@@ -320,8 +320,21 @@ void main() {
       expect(find.text('Debian GNU/Linux 13 (trixie)'), findsOneWidget);
       expect(find.textContaining('kernel'), findsNothing);
       expect(find.text('6.12.48'), findsOneWidget);
-      expect(find.text('1 day, 1:09'), findsOneWidget);
+      expect(find.text('1 day 1 h 9 min'), findsOneWidget);
       expect(find.text('0.00, 0.01, 0.05'), findsOneWidget);
+    });
+
+    test('uptime is written out with units', () {
+      expect(formatUptime('1:42'), '1 h 42 min');
+      expect(formatUptime(' 7:00'), '7 h');
+      expect(formatUptime('45 min'), '45 min');
+      expect(formatUptime('1 day,  3:42'), '1 day 3 h 42 min');
+      expect(formatUptime('12 days, 21:05'), '12 days 21 h 5 min');
+      expect(formatUptime('3 days'), '3 days');
+      expect(formatUptime('2 days, 10 min'), '2 days 10 min');
+      expect(formatUptime('1 hr'), '1 h');
+      expect(formatUptime('0:00'), '0 min');
+      expect(formatUptime('a while'), 'a while');
     });
 
     testWidgets('disk and memory have colored usage bars', (tester) async {
