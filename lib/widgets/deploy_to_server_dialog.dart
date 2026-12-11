@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../screens/changes_screen.dart' show monoTextStyle;
+import '../support/app_layout.dart';
 import '../support/db_backup.dart' show DbDumpChoice, ServerDbBackups;
 import '../support/deployer.dart' show PushFunction, RunFunction;
 import '../support/local_backups.dart';
@@ -105,8 +106,14 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
       TextEditingController(text: suggestedSiteName(widget.site.name));
   late final subdomain = TextEditingController(text: widget.subdomain);
 
+  /// Where the app lives in the repository (`composer.json` at the root or in
+  /// `web/`), or a static site; detected once, the app folder stays editable.
+  late final AppLayout layout =
+      AppLayout.detect(RepoStatus.expandHome(widget.repoPath));
+  late final appDir = TextEditingController(text: layout.appDir);
+
   /// Prefilled from the project's local configuration, but overridable here.
-  late bool createDb = widget.dbDetected;
+  late bool createDb = widget.dbDetected && !layout.isStatic;
   List<DbDumpChoice> dumps = const [];
 
   /// Local dumps of [localName]; their dropdown value is `local:<path>`.
@@ -126,7 +133,7 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
 
   @override
   void dispose() {
-    for (final controller in [name, subdomain, scroll]) {
+    for (final controller in [name, subdomain, appDir, scroll]) {
       controller.dispose();
     }
     super.dispose();
@@ -215,6 +222,10 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
         '--domain',
         widget.server.siteDomain(subdomain.text.trim()),
         if (createDb) ...['--db', 'postgresql'],
+        if (appDir.text.trim() case final dir when dir.isNotEmpty && dir != '.')
+          ...['--app-dir', dir],
+        // Served from the repository root and never built (no composer.json).
+        if (layout.isStatic && appDir.text.trim() == '.') ...['--web-root', '.'],
       ]);
 
   /// Only this site's own backups (`pg-<site name>.dump`) are offered.
@@ -488,6 +499,19 @@ class _DeployToServerDialogState extends State<DeployToServerDialog> {
                         hintText: 'shop',
                         helperText:
                             'Address: ${widget.server.siteUrl(subdomain.text.trim().isEmpty ? 'shop' : subdomain.text.trim())}',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: appDir,
+                      validator: (value) => AppLayout.appDirError(value ?? ''),
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'App folder',
+                        helperText: layout.isStatic
+                            ? 'Static site: no composer.json, served from the repository root'
+                            : 'Folder with composer.json, found in the project (. = repository root)',
                         border: const OutlineInputBorder(),
                       ),
                     ),
