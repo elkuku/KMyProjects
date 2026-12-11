@@ -8,7 +8,7 @@ import '../support/server.dart';
 import '../support/server_actions.dart';
 import '../support/server_api.dart';
 import '../support/server_health.dart';
-import '../widgets/fail2ban_dialog.dart';
+import '../widgets/security_dialog.dart';
 import '../widgets/server_action_dialog.dart';
 import '../widgets/vm_start_dialog.dart';
 import 'changes_screen.dart' show monoTextStyle;
@@ -432,15 +432,36 @@ class ServerStatusReport extends StatelessWidget {
                     label: 'Last unattended upgrade',
                     value: report.updates.lastUnattended),
               if (report.security.supported) ...[
+                if (report.security.attacks case final attacks?) ...[
+                  _Row(
+                    label: 'Attacks (24 h)',
+                    value: '${attacks.sshFailed} SSH failures, '
+                        '${attacks.webProbes} web probes, ${attacks.bans} bans',
+                    tooltip: 'Attack summary and logins of the last 24 h',
+                    onTap: () => showSecurityDialog(
+                      context,
+                      security: report.security,
+                      generatedAt: generated,
+                    ),
+                  ),
+                  for (final login in attacks.newIpLogins)
+                    _StatusLine(
+                      ok: false,
+                      label: 'SSH login from new IP ${login.ip}',
+                      value:
+                          '(${login.user}, ${login.last.replaceAll('T', ' ')} UTC)',
+                    ),
+                ],
                 _Row(
                   label: 'fail2ban sshd',
                   value:
                       '${report.security.bannedNow} banned now, ${report.security.bannedTotal} total',
                   tooltip: 'fail2ban details',
-                  onTap: () => showFail2banDialog(
+                  onTap: () => showSecurityDialog(
                     context,
                     security: report.security,
                     generatedAt: generated,
+                    initialTab: SecurityTab.fail2ban,
                   ),
                 ),
                 _Row(

@@ -152,6 +152,53 @@ void main() {
       expect(f2b.events.first.isBan, isFalse);
       expect(f2b.events.last.isBan, isTrue);
       expect(ServerHealth.fromJson(_report()).security.fail2ban, isNull);
+      expect(ServerHealth.fromJson(_report()).security.attacks, isNull);
+    });
+
+    test('reads the attack summary', () {
+      final json = _report();
+      json['security']['attacks'] = {
+        'since': '2026-12-10T14:42:50Z',
+        'sshFailed': 2057,
+        'sshFailedIps': 53,
+        'sshTopSources': [
+          {'ip': '203.0.113.7', 'count': 674},
+        ],
+        'bans': 3,
+        'logins': [
+          {
+            'user': 'root',
+            'ip': '192.0.2.10',
+            'count': 308,
+            'last': '2026-12-11T14:42:48',
+            'methods': ['password', 'publickey'],
+            'newIp': false,
+          },
+          {'user': 'deploy', 'ip': '192.0.2.99', 'newIp': true},
+        ],
+        'webErrors': 1449,
+        'webProbes': 1120,
+        'sites': [
+          {'site': 'elkuku', 'errors': 443, 'probes': 327},
+        ],
+        'topPaths': [
+          {'path': '/.env', 'count': 46},
+        ],
+        'webTopSources': [],
+      };
+      final attacks = ServerHealth.fromJson(json).security.attacks!;
+
+      expect(attacks.sshFailed, 2057);
+      expect(attacks.sshTopSources.single.value, '203.0.113.7');
+      expect(attacks.logins.first.methods, ['password', 'publickey']);
+      expect(attacks.logins.last.count, 1);
+      expect(attacks.newIpLogins.single.ip, '192.0.2.99');
+      expect(attacks.sites.single.probes, 327);
+      expect(attacks.topPaths.single.count, 46);
+      expect(attacks.webTopSources, isEmpty);
+      // An empty object (no data) is treated like an old report.
+      json['security']['attacks'] = <String, dynamic>{};
+      expect(ServerHealth.fromJson(json).security.attacks, isNull);
     });
 
     test('flattens warnings for the status page', () {

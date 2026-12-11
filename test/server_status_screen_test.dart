@@ -70,6 +70,44 @@ Map<String, dynamic> _json({bool healthy = false}) => {
         'bannedTotal': 7,
         'listening': [22, 80, 443],
         'firewall': [22, 80, 443],
+        'attacks': {
+          'since': '2026-11-25T09:00:00Z',
+          'sshFailed': 2057,
+          'sshFailedIps': 53,
+          'sshTopSources': [
+            {'ip': '203.0.113.7', 'count': 674},
+          ],
+          'bans': 3,
+          'logins': [
+            {
+              'user': 'root',
+              'ip': '192.0.2.10',
+              'count': 12,
+              'last': '2026-11-26T08:40:00',
+              'methods': ['publickey'],
+              'newIp': false,
+            },
+            {
+              'user': 'deploy',
+              'ip': '192.0.2.99',
+              'count': 1,
+              'last': '2026-11-26T07:15:00',
+              'methods': ['publickey'],
+              'newIp': true,
+            },
+          ],
+          'webErrors': 1449,
+          'webProbes': 1120,
+          'sites': [
+            {'site': 'starter', 'errors': 443, 'probes': 327},
+          ],
+          'topPaths': [
+            {'path': '/.env', 'count': 46},
+          ],
+          'webTopSources': [
+            {'ip': '198.51.100.40', 'count': 254},
+          ],
+        },
         'fail2ban': {
           'version': '1.1.0',
           'jails': [
@@ -258,6 +296,35 @@ void main() {
       // The server's sites now live in the projects list, not in this pane.
       expect(find.text('starter.localhost'), findsNothing);
       expect(find.text('Sites (1)'), findsNothing);
+    });
+
+    testWidgets('the attacks row shows new-IP logins and opens the summary',
+        (tester) async {
+      await showScreen(
+        tester,
+        fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)),
+      );
+
+      expect(find.text('2057 SSH failures, 1120 web probes, 3 bans'),
+          findsOneWidget);
+      expect(
+          find.text('SSH login from new IP 192.0.2.99  '
+              '(deploy, 2026-11-26 07:15:00 UTC)'),
+          findsOneWidget);
+
+      await tester.tap(find.text('Attacks (24 h)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Security'), findsOneWidget);
+      expect(find.text('SSH logins'), findsOneWidget);
+      expect(find.textContaining('deploy@192.0.2.99'), findsOneWidget);
+      expect(find.textContaining('NEW IP'), findsOneWidget);
+      expect(find.text('2057 from 53 IPs'), findsOneWidget);
+      expect(find.textContaining('/.env'), findsOneWidget);
+
+      await tester.tap(find.text('fail2ban'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jail sshd'), findsOneWidget);
     });
 
     testWidgets('the fail2ban row opens the details dialog', (tester) async {

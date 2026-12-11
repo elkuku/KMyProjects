@@ -209,6 +209,9 @@ class SecurityHealth {
   /// Per-jail details and recent log events; null when the server's
   /// server-health is older than the fail2ban details.
   final Fail2banHealth? fail2ban;
+
+  /// Attack summary of the last 24 h; null from an older server-health.
+  final AttackSummary? attacks;
   final bool supported;
 
   const SecurityHealth({
@@ -217,6 +220,7 @@ class SecurityHealth {
     required this.listening,
     required this.firewall,
     this.fail2ban,
+    this.attacks,
     this.supported = true,
   });
 
@@ -228,8 +232,120 @@ class SecurityHealth {
         fail2ban: json['fail2ban'] is Map
             ? Fail2banHealth.fromJson(_map(json['fail2ban']))
             : null,
+        attacks: json['attacks'] is Map && _map(json['attacks']).isNotEmpty
+            ? AttackSummary.fromJson(_map(json['attacks']))
+            : null,
         supported:
             json.containsKey('supported') ? _bool(json['supported']) : true,
+      );
+}
+
+/// server-health's "attacks": failed SSH logins, logins, bans and web probes of the last 24 h.
+class AttackSummary {
+  final String since;
+  final int sshFailed;
+  final int sshFailedIps;
+  final List<CountedItem> sshTopSources;
+  final int bans;
+  final List<SshLogin> logins;
+  final int webErrors;
+  final int webProbes;
+  final List<SiteProbes> sites;
+  final List<CountedItem> topPaths;
+  final List<CountedItem> webTopSources;
+
+  const AttackSummary({
+    this.since = '',
+    this.sshFailed = 0,
+    this.sshFailedIps = 0,
+    this.sshTopSources = const [],
+    this.bans = 0,
+    this.logins = const [],
+    this.webErrors = 0,
+    this.webProbes = 0,
+    this.sites = const [],
+    this.topPaths = const [],
+    this.webTopSources = const [],
+  });
+
+  factory AttackSummary.fromJson(Map<String, dynamic> json) => AttackSummary(
+        since: _string(json['since']),
+        sshFailed: _int(json['sshFailed']),
+        sshFailedIps: _int(json['sshFailedIps']),
+        sshTopSources: CountedItem.list(json['sshTopSources'], 'ip'),
+        bans: _int(json['bans']),
+        logins: [
+          for (final value in _list(json['logins']))
+            SshLogin.fromJson(_map(value)),
+        ],
+        webErrors: _int(json['webErrors']),
+        webProbes: _int(json['webProbes']),
+        sites: [
+          for (final value in _list(json['sites']))
+            SiteProbes.fromJson(_map(value)),
+        ],
+        topPaths: CountedItem.list(json['topPaths'], 'path'),
+        webTopSources: CountedItem.list(json['webTopSources'], 'ip'),
+      );
+
+  /// Logins from an IP the server first saw in these 24 h (login-alert also sent an alert).
+  List<SshLogin> get newIpLogins => [
+        for (final login in logins)
+          if (login.newIp) login,
+      ];
+}
+
+/// An IP or a path with how often it was seen.
+class CountedItem {
+  final String value;
+  final int count;
+
+  const CountedItem(this.value, this.count);
+
+  static List<CountedItem> list(Object? json, String key) => [
+        for (final item in _list(json))
+          CountedItem(_string(_map(item)[key]), _int(_map(item)['count'])),
+      ];
+}
+
+class SshLogin {
+  final String user;
+  final String ip;
+  final int count;
+  final String last;
+  final List<String> methods;
+  final bool newIp;
+
+  const SshLogin({
+    required this.user,
+    required this.ip,
+    this.count = 1,
+    this.last = '',
+    this.methods = const [],
+    this.newIp = false,
+  });
+
+  factory SshLogin.fromJson(Map<String, dynamic> json) => SshLogin(
+        user: _string(json['user']),
+        ip: _string(json['ip']),
+        count: _int(json['count'], 1),
+        last: _string(json['last']),
+        methods: _strings(json['methods']),
+        newIp: _bool(json['newIp']),
+      );
+}
+
+class SiteProbes {
+  final String site;
+  final int errors;
+  final int probes;
+
+  const SiteProbes({required this.site, this.errors = 0, this.probes = 0});
+
+  factory SiteProbes.fromJson(Map<String, dynamic> json) => SiteProbes(
+        site: _string(json['site']),
+        errors: _int(json['errors']),
+        probes: _int(json['probes']),
       );
 }
 
