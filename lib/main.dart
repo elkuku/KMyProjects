@@ -560,11 +560,18 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _manageServers() async {
     final edited = await showServersDialog(context, servers);
     if (edited == null || !mounted) return;
+    final renames = edited.renames;
     setState(() {
-      servers = edited;
+      servers = edited.servers;
+      // A renamed active server stays active under its new name.
+      activeServer = renames[activeServer] ?? activeServer;
       if (_active == null) activeServer = '';
+      // The projects' environments follow a renamed server; otherwise they would
+      // point to a server that no longer exists and its sites would show twice.
+      sites = Site.renameServers(sites, renames);
     });
     await _saveServers();
+    if (renames.isNotEmpty) await _save();
     await _reloadActiveData(refresh: true);
   }
 

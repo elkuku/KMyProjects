@@ -153,6 +153,33 @@ class Site {
   /// The main environment of the project, used for versions and opening it.
   SiteTarget get mainTarget => targets.first;
 
+  /// [sites] with every environment on a renamed server ([renames]: old → new
+  /// name) moved to the new name. An environment named like its server is renamed
+  /// too; any other environment name is the user's and stays.
+  static List<Site> renameServers(
+      List<Site> sites, Map<String, String> renames) {
+    if (renames.isEmpty) return sites;
+    return [
+      for (final site in sites)
+        site.targets.any((target) => renames.containsKey(target.server))
+            ? site.withTargets([
+                for (final target in site.targets)
+                  if (renames[target.server] case final renamed?)
+                    SiteTarget(
+                      name: target.name == target.server ? renamed : target.name,
+                      server: renamed,
+                      subdomain: target.subdomain,
+                      url: target.url,
+                      deployRemote: target.deployRemote,
+                      projectId: target.projectId,
+                    )
+                  else
+                    target,
+              ])
+            : site,
+    ];
+  }
+
   Site withTargets(List<SiteTarget> targets) => Site(
         repoPath: repoPath,
         name: name,

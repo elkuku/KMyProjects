@@ -530,6 +530,66 @@ void main() {
       expect(checked.last, SiteTarget.noDeploy);
     });
 
+    testWidgets('renaming a server in the app keeps its environments',
+        (tester) async {
+      final preferences = _Memory([_plesk, _vm], 'Test VM');
+      final settings = _Sites([
+        const Site(
+          name: 'Shop',
+          repoPath: '/repo',
+          githubRepo: 'https://github.com/elkuku/shop',
+          targets: [
+            SiteTarget(name: 'Shop', server: 'Plesk', subdomain: 'shop'),
+            SiteTarget(
+                name: 'Test VM',
+                server: 'Test VM',
+                subdomain: 'shop',
+                deployRemote: 'vm'),
+          ],
+        ),
+      ]);
+      await tester.pumpWidget(MyApp(
+        preferences: preferences,
+        services: AppServices(
+          settings: settings,
+          fetchInfo: (_) async =>
+              const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+          checkRepo: (_, __) async =>
+              const RepoStatus(branch: 'master', uncommitted: 0),
+          readLocal: (_) async => throw Exception('none'),
+          openInTargets: const [],
+          fetchServerHealth: (_) async => _healthy(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Servers…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Edit Test VM'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Name'), 'IONOS US');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      expect(preferences.servers.map((server) => server.name),
+          ['Plesk', 'IONOS US']);
+      // The active server follows its rename instead of falling back to none.
+      expect(preferences.active, 'IONOS US');
+      expect(settings.sites.single.targets, const [
+        SiteTarget(name: 'Shop', server: 'Plesk', subdomain: 'shop'),
+        SiteTarget(
+            name: 'IONOS US',
+            server: 'IONOS US',
+            subdomain: 'shop',
+            deployRemote: 'vm'),
+      ]);
+    });
+
     testWidgets('servers can be added in the app', (tester) async {
       final preferences = _Memory([]);
       await showApp(tester, preferences);
@@ -561,6 +621,41 @@ void main() {
             sshHost: 'new.example.com',
             baseUrl: 'https://new.example.com')
       ]);
+    });
+  });
+
+  group('renaming a server', () {
+    test('moves the environments on it to the new name', () {
+      const shop = Site(name: 'Shop', targets: [
+        SiteTarget(name: 'Live', url: 'https://shop.example.org'),
+        SiteTarget(
+            name: 'Test VM',
+            server: 'Test VM',
+            subdomain: 'shop',
+            deployRemote: 'vm',
+            projectId: 'elkuku/shop'),
+        SiteTarget(name: 'Staging', server: 'Test VM', subdomain: 'shop-dev'),
+      ]);
+      const blog = Site(name: 'Blog', targets: [
+        SiteTarget(name: 'Blog', server: 'Plesk', subdomain: 'blog'),
+      ]);
+
+      final renamed = Site.renameServers([shop, blog], {'Test VM': 'IONOS US'});
+
+      expect(renamed[0].targets, const [
+        SiteTarget(name: 'Live', url: 'https://shop.example.org'),
+        // Named like its server: follows the rename.
+        SiteTarget(
+            name: 'IONOS US',
+            server: 'IONOS US',
+            subdomain: 'shop',
+            deployRemote: 'vm',
+            projectId: 'elkuku/shop'),
+        // The user's own name stays.
+        SiteTarget(name: 'Staging', server: 'IONOS US', subdomain: 'shop-dev'),
+      ]);
+      expect(identical(renamed[1], blog), isTrue);
+      expect(identical(Site.renameServers([shop], const {})[0], shop), isTrue);
     });
   });
 

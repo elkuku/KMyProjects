@@ -3,10 +3,15 @@ import 'package:flutter/material.dart';
 import '../screens/changes_screen.dart' show monoTextStyle;
 import '../support/server.dart';
 
-/// Lets the user add, edit and remove servers. Returns the new list, or null if cancelled.
-Future<List<Server>?> showServersDialog(
+/// The edited servers, and which existing servers got a new name (old → new), so
+/// the projects' environments on them can follow the rename.
+typedef ServersEdit = ({List<Server> servers, Map<String, String> renames});
+
+/// Lets the user add, edit and remove servers. Returns the new list and the renames,
+/// or null if cancelled.
+Future<ServersEdit?> showServersDialog(
         BuildContext context, List<Server> servers) =>
-    showDialog<List<Server>>(
+    showDialog<ServersEdit>(
       context: context,
       builder: (_) => _ServersDialog(servers: servers),
     );
@@ -23,6 +28,17 @@ class _ServersDialog extends StatefulWidget {
 class _ServersDialogState extends State<_ServersDialog> {
   late final List<Server> servers = [...widget.servers];
 
+  /// The name each entry had when the dialog opened; null for added servers.
+  late final List<String?> original = [
+    for (final server in widget.servers) server.name
+  ];
+
+  Map<String, String> get renames => {
+        for (final (i, server) in servers.indexed)
+          if (original[i] case final old? when old != server.name)
+            old: server.name,
+      };
+
   Future<void> _edit([int? index]) async {
     final server = await showDialog<Server>(
       context: context,
@@ -36,8 +52,14 @@ class _ServersDialogState extends State<_ServersDialog> {
     );
     if (server == null) return;
 
-    setState(
-        () => index == null ? servers.add(server) : servers[index] = server);
+    setState(() {
+      if (index == null) {
+        servers.add(server);
+        original.add(null);
+      } else {
+        servers[index] = server;
+      }
+    });
   }
 
   @override
@@ -86,7 +108,10 @@ class _ServersDialogState extends State<_ServersDialog> {
                     IconButton(
                       tooltip: 'Remove ${server.name}',
                       icon: const Icon(Icons.delete_outline),
-                      onPressed: () => setState(() => servers.removeAt(index)),
+                      onPressed: () => setState(() {
+                        servers.removeAt(index);
+                        original.removeAt(index);
+                      }),
                     ),
                   ],
                 ),
@@ -106,7 +131,8 @@ class _ServersDialogState extends State<_ServersDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(servers),
+          onPressed: () =>
+              Navigator.of(context).pop((servers: servers, renames: renames)),
           child: const Text('Save'),
         ),
       ],
