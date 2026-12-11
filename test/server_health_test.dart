@@ -111,6 +111,49 @@ void main() {
       expect(health.sites.single.lastCritical, 'Database connection failed');
     });
 
+    test('reads fail2ban details, and older reports without them', () {
+      final json = _report();
+      json['security']['fail2ban'] = {
+        'version': '1.1.0',
+        'jails': [
+          {
+            'name': 'sshd',
+            'currentlyFailed': 1,
+            'totalFailed': 46,
+            'bannedNow': 1,
+            'bannedTotal': 3,
+            'bantime': -1,
+            'findtime': null,
+            'maxretry': 5,
+            'banned': ['203.0.113.7'],
+          },
+        ],
+        'events': [
+          {
+            'time': '2026-12-11 13:01:26',
+            'jail': 'sshd',
+            'action': 'Unban',
+            'ip': '203.0.113.7'
+          },
+          {
+            'time': '2026-12-11 13:34:45',
+            'jail': 'sshd',
+            'action': 'Restore Ban',
+            'ip': '203.0.113.7'
+          },
+        ],
+      };
+      final f2b = ServerHealth.fromJson(json).security.fail2ban!;
+
+      expect(f2b.version, '1.1.0');
+      expect(f2b.jails.single.bantime, -1);
+      expect(f2b.jails.single.findtime, isNull);
+      expect(f2b.jails.single.banned, ['203.0.113.7']);
+      expect(f2b.events.first.isBan, isFalse);
+      expect(f2b.events.last.isBan, isTrue);
+      expect(ServerHealth.fromJson(_report()).security.fail2ban, isNull);
+    });
+
     test('flattens warnings for the status page', () {
       final warnings = ServerHealth.fromJson(_report()).warnings;
 

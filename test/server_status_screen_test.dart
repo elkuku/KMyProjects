@@ -70,6 +70,36 @@ Map<String, dynamic> _json({bool healthy = false}) => {
         'bannedTotal': 7,
         'listening': [22, 80, 443],
         'firewall': [22, 80, 443],
+        'fail2ban': {
+          'version': '1.1.0',
+          'jails': [
+            {
+              'name': 'sshd',
+              'currentlyFailed': 1,
+              'totalFailed': 46,
+              'bannedNow': 1,
+              'bannedTotal': 7,
+              'bantime': 3600,
+              'findtime': 600,
+              'maxretry': 5,
+              'banned': ['203.0.113.7'],
+            },
+          ],
+          'events': [
+            {
+              'time': '2026-11-26 08:14:02',
+              'jail': 'sshd',
+              'action': 'Found',
+              'ip': '198.51.100.23',
+            },
+            {
+              'time': '2026-11-26 08:14:40',
+              'jail': 'sshd',
+              'action': 'Ban',
+              'ip': '203.0.113.7',
+            },
+          ],
+        },
       },
       'backup': {
         'ok': healthy,
@@ -228,6 +258,32 @@ void main() {
       // The server's sites now live in the projects list, not in this pane.
       expect(find.text('starter.localhost'), findsNothing);
       expect(find.text('Sites (1)'), findsNothing);
+    });
+
+    testWidgets('the fail2ban row opens the details dialog', (tester) async {
+      await showScreen(
+        tester,
+        fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)),
+      );
+
+      await tester.tap(find.text('fail2ban sshd'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Jail sshd'), findsOneWidget);
+      expect(find.text('1 now, 46 total'), findsOneWidget);
+      expect(find.text('ban for 1 h after 5 failures within 10 min'),
+          findsOneWidget);
+      // The banned IP shows in the jail and in the Ban event.
+      expect(find.text('203.0.113.7'), findsNWidgets(2));
+      expect(find.text('198.51.100.23'), findsOneWidget);
+
+      await tester.tap(find.text('Bans only'));
+      await tester.pumpAndSettle();
+      expect(find.text('198.51.100.23'), findsNothing);
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jail sshd'), findsNothing);
     });
 
     testWidgets('shows problems first and the site reasons', (tester) async {

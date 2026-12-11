@@ -205,6 +205,10 @@ class SecurityHealth {
   final int bannedTotal;
   final List<int> listening;
   final List<int> firewall;
+
+  /// Per-jail details and recent log events; null when the server's
+  /// server-health is older than the fail2ban details.
+  final Fail2banHealth? fail2ban;
   final bool supported;
 
   const SecurityHealth({
@@ -212,6 +216,7 @@ class SecurityHealth {
     required this.bannedTotal,
     required this.listening,
     required this.firewall,
+    this.fail2ban,
     this.supported = true,
   });
 
@@ -220,9 +225,101 @@ class SecurityHealth {
         bannedTotal: _int(json['bannedTotal']),
         listening: _ints(json['listening']),
         firewall: _ints(json['firewall']),
+        fail2ban: json['fail2ban'] is Map
+            ? Fail2banHealth.fromJson(_map(json['fail2ban']))
+            : null,
         supported:
             json.containsKey('supported') ? _bool(json['supported']) : true,
       );
+}
+
+class Fail2banHealth {
+  final String version;
+  final List<Fail2banJail> jails;
+
+  /// The newest Found/Ban/Unban lines of fail2ban.log, oldest first.
+  final List<Fail2banEvent> events;
+
+  const Fail2banHealth({
+    required this.version,
+    required this.jails,
+    required this.events,
+  });
+
+  factory Fail2banHealth.fromJson(Map<String, dynamic> json) => Fail2banHealth(
+        version: _string(json['version']),
+        jails: [
+          for (final value in _list(json['jails']))
+            Fail2banJail.fromJson(_map(value)),
+        ],
+        events: [
+          for (final value in _list(json['events']))
+            Fail2banEvent.fromJson(_map(value)),
+        ],
+      );
+}
+
+class Fail2banJail {
+  final String name;
+  final int currentlyFailed;
+  final int totalFailed;
+  final int bannedNow;
+  final int bannedTotal;
+
+  /// Seconds; null when fail2ban did not report them.
+  final int? bantime;
+  final int? findtime;
+  final int? maxretry;
+  final List<String> banned;
+
+  const Fail2banJail({
+    required this.name,
+    required this.currentlyFailed,
+    required this.totalFailed,
+    required this.bannedNow,
+    required this.bannedTotal,
+    this.bantime,
+    this.findtime,
+    this.maxretry,
+    this.banned = const [],
+  });
+
+  factory Fail2banJail.fromJson(Map<String, dynamic> json) => Fail2banJail(
+        name: _string(json['name']),
+        currentlyFailed: _int(json['currentlyFailed']),
+        totalFailed: _int(json['totalFailed']),
+        bannedNow: _int(json['bannedNow']),
+        bannedTotal: _int(json['bannedTotal']),
+        bantime: _intOrNull(json['bantime']),
+        findtime: _intOrNull(json['findtime']),
+        maxretry: _intOrNull(json['maxretry']),
+        banned: _strings(json['banned']),
+      );
+}
+
+class Fail2banEvent {
+  final String time;
+  final String jail;
+
+  /// Found, Ban, Unban, Restore Ban or Increase Ban.
+  final String action;
+  final String ip;
+
+  const Fail2banEvent({
+    required this.time,
+    required this.jail,
+    required this.action,
+    required this.ip,
+  });
+
+  factory Fail2banEvent.fromJson(Map<String, dynamic> json) => Fail2banEvent(
+        time: _string(json['time']),
+        jail: _string(json['jail']),
+        action: _string(json['action']),
+        ip: _string(json['ip']),
+      );
+
+  bool get isBan => action.contains('Ban') && action != 'Unban';
 }
 
 class BackupHealth {

@@ -8,6 +8,7 @@ import '../support/server.dart';
 import '../support/server_actions.dart';
 import '../support/server_api.dart';
 import '../support/server_health.dart';
+import '../widgets/fail2ban_dialog.dart';
 import '../widgets/server_action_dialog.dart';
 import '../widgets/vm_start_dialog.dart';
 import 'changes_screen.dart' show monoTextStyle;
@@ -435,6 +436,12 @@ class ServerStatusReport extends StatelessWidget {
                   label: 'fail2ban sshd',
                   value:
                       '${report.security.bannedNow} banned now, ${report.security.bannedTotal} total',
+                  tooltip: 'fail2ban details',
+                  onTap: () => showFail2banDialog(
+                    context,
+                    security: report.security,
+                    generatedAt: generated,
+                  ),
                 ),
                 _Row(
                   label: 'Listening ports',
@@ -567,23 +574,42 @@ class _Row extends StatelessWidget {
   final String label;
   final String value;
 
-  const _Row({required this.label, required this.value});
+  /// Makes the row clickable (with an info icon), e.g. to open a details dialog.
+  final VoidCallback? onTap;
+  final String? tooltip;
+
+  const _Row(
+      {required this.label, required this.value, this.onTap, this.tooltip});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 150,
-              child: Text(label,
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-            ),
-            Expanded(child: Text(value, style: monoTextStyle)),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 150,
+            child: Text(label,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          Expanded(child: Text(value, style: monoTextStyle)),
+          if (onTap != null)
+            Icon(Icons.info_outline,
+                size: 17, color: Theme.of(context).colorScheme.primary),
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return Tooltip(
+      message: tooltip ?? '',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: onTap,
+        child: row,
+      ),
+    );
+  }
 }
 
 class _StatusLine extends StatelessWidget {
