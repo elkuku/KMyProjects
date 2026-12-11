@@ -179,6 +179,29 @@ class MemoryHealth {
 
   factory MemoryHealth.fromJson(Map<String, dynamic> json) =>
       MemoryHealth(total: _string(json['total']), used: _string(json['used']));
+
+  /// Used memory in percent of total, from free -h's "921Mi" and "3.8Gi"; null when a
+  /// value cannot be read.
+  int? get percent {
+    final usedBytes = parseSize(used);
+    final totalBytes = parseSize(total);
+    if (usedBytes == null || totalBytes == null || totalBytes <= 0) return null;
+    return (usedBytes * 100 / totalBytes).round().clamp(0, 100);
+  }
+}
+
+/// Bytes of a human-readable size as free -h and df -h print it: "921Mi", "3.8Gi", "118G",
+/// "512K", "0B". Units are powers of 1024 either way; null for anything else.
+double? parseSize(String value) {
+  final match = RegExp(r'^\s*([0-9]+(?:[.,][0-9]+)?)\s*([BKMGTP]?)i?B?\s*$',
+          caseSensitive: false)
+      .firstMatch(value);
+  if (match == null) return null;
+  final number = double.parse(match.group(1)!.replaceAll(',', '.'));
+  const units = 'BKMGTP';
+  final unit = match.group(2)!.toUpperCase();
+  final power = unit.isEmpty ? 0 : units.indexOf(unit);
+  return number * (1 << (10 * power)).toDouble();
 }
 
 class UpdatesHealth {

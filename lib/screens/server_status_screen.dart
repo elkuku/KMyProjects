@@ -33,13 +33,11 @@ class ServerStatusPanel extends StatelessWidget {
   /// The existing new-site wizard, linked here so site creation stays in one place.
   final NewSiteFromServer? onNewSite;
 
-  /// Optional card in the report's right column, below Updates (also shown while the
-  /// report loads or fails). The main window puts the version/security card here; the
-  /// standalone screen leaves it out.
-  final Widget? leading;
-
   /// Called after a local VM starts successfully; falls back to [onReload].
   final Future<void> Function()? onVmStarted;
+
+  /// The main window's PHP / apt security-update lines, in the Updates card.
+  final Widget? updateDetails;
 
   const ServerStatusPanel({
     super.key,
@@ -49,8 +47,8 @@ class ServerStatusPanel extends StatelessWidget {
     required this.run,
     this.actions = ServerAction.serverActions,
     this.onNewSite,
-    this.leading,
     this.onVmStarted,
+    this.updateDetails,
   });
 
   Future<bool> _runAction(BuildContext context, ServerAction action) async {
@@ -116,31 +114,21 @@ class ServerStatusPanel extends StatelessWidget {
                       icon: const Icon(Icons.refresh),
                       label: const Text('Try again'),
                     ),
-                    if (leading case final Widget content?) ...[
-                      const SizedBox(height: 16),
-                      content,
-                    ],
                   ],
                 ),
               );
             }
             if (!snapshot.hasData) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SizedBox(
-                      height: 160,
-                      child: Center(child: CircularProgressIndicator())),
-                  if (leading case final Widget content?) content,
-                ],
-              );
+              return const SizedBox(
+                  height: 160,
+                  child: Center(child: CircularProgressIndicator()));
             }
             return ServerStatusReport(
               report: snapshot.data!,
               onAction: (action) => _runAction(context, action),
               actions: actions,
               onNewSite: onNewSite,
-              extra: leading,
+              updateDetails: updateDetails,
             );
           },
         ),
@@ -339,17 +327,18 @@ class ServerStatusReport extends StatelessWidget {
   final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
 
-  /// Shown in the right column below Updates (the main window's version card).
-  final Widget? extra;
-
   const ServerStatusReport({
     super.key,
     required this.report,
     required this.onAction,
     this.actions = ServerAction.serverActions,
     this.onNewSite,
-    this.extra,
+    this.updateDetails,
   });
+
+  /// Below the OS update lines in the Updates card (the main window's PHP and apt
+  /// security updates).
+  final Widget? updateDetails;
 
   /// From this width on, the sections sit in two columns.
   static const twoColumnWidth = 760.0;
@@ -362,15 +351,13 @@ class ServerStatusReport extends StatelessWidget {
 
     final left = <Widget>[
       _system(),
-      _services(),
-      _diskMemory(),
-      if (report.backup.supported) _backup(),
-      if (report.mail.supported) _mail(),
+      _updates(),
+      if (report.security.supported) _security(context, generated),
     ];
     final right = <Widget>[
-      if (report.security.supported) _security(context, generated),
-      _updates(),
-      if (extra case final Widget widget?) widget,
+      _services(),
+      if (report.backup.supported) _backup(),
+      if (report.mail.supported) _mail(),
     ];
 
     return Padding(
@@ -463,9 +450,38 @@ class ServerStatusReport extends StatelessWidget {
               : 'No reboot required',
           value: '',
         ),
+        const SizedBox(height: 6),
+        for (final entry in report.disk)
+          _UsageBar(
+            label: 'Disk ${entry.mount}',
+            value: '${entry.used} of ${entry.size} · ${entry.available} free',
+            percent: entry.percent,
+          ),
+        _UsageBar(
+          label: 'Memory',
+          value: '${report.memory.used} of ${report.memory.total}',
+          percent: report.memory.percent,
+          warnAt: 80,
+          problemAt: 90,
+        ),
       ],
     );
   }
+
+  Widget _updates() => _Section(
+        title: 'Updates',
+        children: [
+          _Row(label: 'OS updates', value: '${report.updates.pending} pending'),
+          if (report.updates.lastUnattended.isNotEmpty)
+            _Row(
+                label: 'Last unattended upgrade',
+                value: report.updates.lastUnattended),
+          if (updateDetails case final Widget details?) ...[
+            const SizedBox(height: 6),
+            details,
+          ],
+        ],
+      );
 
   Widget _services() => _Section(
         title: 'Services',
@@ -479,21 +495,6 @@ class ServerStatusReport extends StatelessWidget {
               label: 'Failed units',
               value: report.failedUnits.join(', '),
             ),
-        ],
-      );
-
-  Widget _diskMemory() => _Section(
-        title: 'Disk, memory',
-        children: [
-          for (final entry in report.disk)
-            _StatusLine(
-              ok: entry.percent < 85,
-              label: '${entry.mount}  ${entry.used} of ${entry.size}',
-              value: '${entry.percent}% (${entry.available} free)',
-            ),
-          _Row(
-              label: 'Memory',
-              value: '${report.memory.used} of ${report.memory.total}'),
         ],
       );
 
@@ -523,17 +524,6 @@ class ServerStatusReport extends StatelessWidget {
                 ? 'nothing sent yet'
                 : report.mail.last,
           ),
-        ],
-      );
-
-  Widget _updates() => _Section(
-        title: 'Updates',
-        children: [
-          _Row(label: 'OS updates', value: '${report.updates.pending} pending'),
-          if (report.updates.lastUnattended.isNotEmpty)
-            _Row(
-                label: 'Last unattended upgrade',
-                value: report.updates.lastUnattended),
         ],
       );
 
@@ -716,6 +706,87 @@ class _Row extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
         onTap: onTap,
         child: row,
+      ),
+    );
+  }
+}
+
+/// A label, a value and the percentage, over a bar that turns from green to amber
+/// ([warnAt]) to red ([problemAt]). Disk uses server-health's 85 % warning threshold.
+/// Without a [percent] only the text is shown.
+class _UsageBar extends StatelessWidget {
+  final String label;
+  final String value;
+  final int? percent;
+  final int warnAt;
+  final int problemAt;
+
+  const _UsageBar({
+    required this.label,
+    required this.value,
+    required this.percent,
+    this.warnAt = 70,
+    this.problemAt = 85,
+  });
+
+  /// The bar color for [percent]: green, amber from [warnAt], red from [problemAt].
+  static Color colorFor(BuildContext context, int percent,
+      {int warnAt = 70, int problemAt = 85}) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (percent >= problemAt) return Theme.of(context).colorScheme.error;
+    if (percent >= warnAt) {
+      return dark ? Colors.amber.shade300 : Colors.amber.shade800;
+    }
+    return dark ? Colors.green.shade300 : Colors.green.shade700;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final percent = this.percent;
+    final color = percent == null
+        ? colors.onSurfaceVariant
+        : colorFor(context, percent, warnAt: warnAt, problemAt: problemAt);
+    final problem = percent != null && percent >= problemAt;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 150,
+                child: Text(label,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              Expanded(child: Text(value, style: monoTextStyle)),
+              if (percent != null)
+                Text('$percent%',
+                    style: monoTextStyle.copyWith(
+                        color: problem ? color : null,
+                        fontWeight: FontWeight.w600)),
+            ],
+          ),
+          if (percent != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Semantics(
+                label: '$label $percent percent used',
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: percent / 100,
+                    minHeight: 6,
+                    color: color,
+                    backgroundColor: colors.surfaceContainerHighest,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

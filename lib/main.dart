@@ -8,6 +8,7 @@ import 'support/project_id_check.dart';
 import 'support/app_services.dart';
 import 'support/kmyserver.dart';
 import 'support/local_server.dart';
+import 'support/plural.dart';
 import 'support/preferences.dart';
 import 'support/repo_status.dart';
 import 'support/single_instance.dart';
@@ -28,7 +29,6 @@ import 'widgets/app_version_label.dart';
 import 'widgets/rollback_dialog.dart';
 import 'widgets/servers_dialog.dart';
 import 'widgets/server_action_dialog.dart';
-import 'widgets/server_site_card.dart';
 import 'widgets/site_dialog.dart';
 import 'widgets/site_card.dart';
 import 'widgets/site_row_action.dart';
@@ -578,9 +578,6 @@ class _MyHomePageState extends State<MyHomePage> {
     if (renames.isNotEmpty) await _save();
     await _reloadActiveData(refresh: true);
   }
-
-  List<Server> get _kmyServers =>
-      servers.where((server) => server.isKMyServer).toList();
 
   /// Servers whose report can be matched to projects. Plesk reports count here, but never
   /// expose the KMyServer write actions.
@@ -1357,8 +1354,6 @@ class _MyHomePageState extends State<MyHomePage> {
     );
   }
 
-  /// Buttons for a site that exists only on [server]. Nothing about it is written
-  /// to the project settings.
   /// Edits the site's shared/.env.local on a KMyServer (site-env show/save).
   Future<void> _editEnv(Server server, SiteHealth health) => showEnvEditorDialog(
         context,
@@ -1366,57 +1361,6 @@ class _MyHomePageState extends State<MyHomePage> {
         siteName: health.name,
         run: services.run,
         runInput: services.runInput,
-      );
-
-  List<SiteRowAction> _serverSiteActions(Server server, SiteHealth health) => [
-        SiteRowAction(
-          Icons.refresh,
-          'Refresh server status',
-          () => _reloadHealth(only: server),
-        ),
-        SiteRowAction(
-          Icons.list_alt,
-          'Releases…',
-          () => _runServerAction(ServerAction.releases, server, health),
-        ),
-        SiteRowAction(
-          Icons.history,
-          'Roll back…',
-          () => _runServerAction(ServerAction.rollback, server, health),
-        ),
-        for (final log in ServerAction.logActions)
-          SiteRowAction(
-            _serverActionIcon(log),
-            '${log.label}…',
-            () => _runServerAction(log, server, health),
-            place: SiteActionPlace.details,
-            menu: 'Logs',
-          ),
-        SiteRowAction(
-          Icons.key_outlined,
-          'Edit .env.local…',
-          () => _editEnv(server, health),
-          place: SiteActionPlace.details,
-        ),
-        SiteRowAction(
-          Icons.delete_outline,
-          'Remove site…',
-          () => _runServerAction(ServerAction.remove, server, health),
-          place: SiteActionPlace.details,
-          danger: true,
-        ),
-      ];
-
-  /// The only dropdown on a temporary server row: open it in the browser.
-  Widget _serverOpenInMenu(Server server, SiteHealth health) =>
-      PopupMenuButton<Future<void> Function()>(
-        tooltip: 'Open in…',
-        icon: const Icon(Icons.open_in_new),
-        onSelected: (open) => _runOpenAction(context, open),
-        itemBuilder: (context) => [
-          _menuItem(Icons.public, 'Open in browser',
-              () => _launchUrl(server.siteUrl(health.domain))),
-        ],
       );
 
   void _showChanges(SiteInfo siteInfo) {
@@ -1607,26 +1551,6 @@ class _MyHomePageState extends State<MyHomePage> {
     }
   }
 
-  /// Server sites without a matching project environment. They are temporary list
-  /// entries, not settings, and keep the server they came from.
-  List<({Server server, SiteHealth health})> get _serverOnlySites {
-    final result = <({Server server, SiteHealth health})>[];
-    final seen = <String>{}; // reject duplicate server-only entries
-    for (final server in _kmyServers) {
-      for (final health in _siteHealth[server.name] ?? const <SiteHealth>[]) {
-        // Server-only projects are matched and listed by `project_id` only;
-        // no name/domain/repo-name guessing.
-        if (siteInfos.any((info) => _matchesOn(server, info, health))) continue;
-        // Reject duplicate server-only entries on the same server + project id.
-        final key =
-            '${server.name}/${(health.projectId ?? health.domain).toLowerCase()}';
-        if (!seen.add(key)) continue;
-        result.add((server: server, health: health));
-      }
-    }
-    return result;
-  }
-
   Widget _statusPane(Server server) => ServerStatusPanel(
         server: server,
         report: _health[server.name]!,
@@ -1636,40 +1560,93 @@ class _MyHomePageState extends State<MyHomePage> {
         onNewSite: server.isKMyServer
             ? () => _addSite(source: AddSiteSource.template, server: server)
             : null,
-        // The check belongs beside the server status, not above the project list.
-        // The status pane already shows Plesk version, OS and update counts, so the
-        // card only adds PHP versions and security candidates.
-        leading: _versionSummary(),
         onVmStarted: () => _reloadActiveData(refresh: true),
+        updateDetails: ServerVersionDetails(
+            report: versionReport, checking: versionChecking),
       );
+
+  /// Sites that no local project matches (by `project_id` only) on the selected KMyServer,
+  /// or on every KMyServer while none is selected. They are not listed as rows; the
+  /// project list only names them in a note, which follows the server switch.
+  Map<Server, List<SiteHealth>> get _unmatchedServerSites {
+    final result = <Server, List<SiteHealth>>{};
+    final active = _active;
+    final shown = active == null
+        ? servers.where((server) => server.isKMyServer)
+        : [if (active.isKMyServer) active];
+    for (final server in shown) {
+      final seen = <String>{};
+      for (final health in _siteHealth[server.name] ?? const <SiteHealth>[]) {
+        if (siteInfos.any((info) => _matchesOn(server, info, health))) continue;
+        final key = (health.projectId ?? health.domain).toLowerCase();
+        if (!seen.add(key)) continue;
+        result.putIfAbsent(server, () => []).add(health);
+      }
+    }
+    return result;
+  }
+
+  /// "2 sites on Test VM have no local project: shop, starter"; null when every server site
+  /// belongs to a project.
+  Widget? _unmatchedNote(BuildContext context) {
+    final unmatched = _unmatchedServerSites;
+    if (unmatched.isEmpty) return null;
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.secondaryContainer,
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline,
+                size: 18, color: theme.colorScheme.onSecondaryContainer),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final entry in unmatched.entries)
+                    SelectableText(
+                      '${countLabel(entry.value.length, 'site')} on ${entry.key.name} '
+                      '${entry.value.length == 1 ? 'has' : 'have'} no local project: '
+                      '${entry.value.map((site) => site.name.isEmpty ? site.domain : site.name).join(', ')}',
+                      style: TextStyle(
+                          color: theme.colorScheme.onSecondaryContainer),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _versionSummary() =>
       VersionSummaryCard(report: versionReport, checking: versionChecking);
 
   Widget _siteList(BuildContext context) {
-    final extra = _serverOnlySites;
     final list = ReorderableListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 6),
+      // The version/security check sits above the projects it covers; it does not move.
+      header: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _versionSummary(),
+            if (_unmatchedNote(context) case final Widget note?) note,
+          ],
+        ),
+      ),
       // The handle on the left moves a project; the rest of the card stays clickable.
       buildDefaultDragHandles: false,
-      itemCount: siteInfos.length + extra.length,
-      onReorderItem: (from, to) {
-        // The temporary server entries stay at the end of the list.
-        if (from >= siteInfos.length) return;
-        _moveSite(from, to.clamp(0, siteInfos.length - 1).toInt());
-      },
+      itemCount: siteInfos.length,
+      onReorderItem: (from, to) =>
+          _moveSite(from, to.clamp(0, siteInfos.length - 1).toInt()),
       itemBuilder: (context, index) {
-        if (index >= siteInfos.length) {
-          final entry = extra[index - siteInfos.length];
-          return ServerSiteCard(
-            key: ValueKey('server-${entry.server.name}-${entry.health.domain}'),
-            health: entry.health,
-            serverName: entry.server.name,
-            actions: _serverSiteActions(entry.server, entry.health),
-            openInMenu: _serverOpenInMenu(entry.server, entry.health),
-          );
-        }
-
         final siteInfo = siteInfos[index];
         return SiteCard(
           // Stays with the site when it moves.
@@ -1707,28 +1684,56 @@ class _MyHomePageState extends State<MyHomePage> {
       },
     );
 
-    // The server half of the check is in the Server view; each project's half
-    // stays in its row, collapsed as badges and expanded as full details.
-    return siteInfos.isEmpty && extra.isEmpty ? _emptyState(context) : list;
+    // The summary card heads the list; each project's half of the check stays in
+    // its row, collapsed as badges and expanded as full details.
+    return siteInfos.isEmpty ? _emptyState(context) : list;
   }
 
-  /// One view at a time, switched in the app bar: the project list, or the selected server's
-  /// status with the version/security summary (just the summary without a server check).
+  /// One view at a time, switched in the app bar: the project list with the version/security
+  /// check on top, or the selected server's status (a message only without one).
   Widget _body(BuildContext context) {
     if (!loaded) return const Center(child: CircularProgressIndicator());
     if (view == MainView.projects) return _siteList(context);
 
     final server = _active;
+    if (server == null ||
+        !server.hasHealthCheck ||
+        _health[server.name] == null) {
+      return _noServerMessage(context, server);
+    }
     return SingleChildScrollView(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
-          child: server != null &&
-                  server.hasHealthCheck &&
-                  _health[server.name] != null
-              ? _statusPane(server)
-              : _versionSummary(),
+          child: _statusPane(server),
         ),
+      ),
+    );
+  }
+
+  Widget _noServerMessage(BuildContext context, Server? server) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.dns_outlined,
+              size: 48, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(height: 12),
+          Text(
+            server == null
+                ? 'No server selected'
+                : '${server.name} has no status check',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            server == null
+                ? 'Choose a server in the server menu to see its status.'
+                : 'Set up its SSH access in Servers… to see its status.',
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
       ),
     );
   }

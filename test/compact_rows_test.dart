@@ -3,9 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kmy_projects/support/server_health.dart';
 import 'package:kmy_projects/support/site_info.dart';
 import 'package:kmy_projects/support/version_check.dart';
-import 'package:kmy_projects/widgets/server_site_card.dart';
 import 'package:kmy_projects/widgets/site_card.dart';
-import 'package:kmy_projects/widgets/site_row_action.dart';
 
 void main() {
   testWidgets('project row keeps a compact header', (tester) async {
@@ -151,58 +149,5 @@ void main() {
       expect(tester.getTopLeft(badges.at(i)).dy, closeTo(top, 0.5));
     }
     expect(tester.getSize(find.byType(Card)).height, lessThan(90));
-  });
-
-  testWidgets('server-only row uses the same compact controls', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ServerSiteCard(
-          serverName: 'Test VM',
-          health: const SiteHealth(
-            name: 'shop',
-            domain: 'shop.example.com',
-            http: 200,
-            certificateDays: null,
-            issuer: '',
-            release: '',
-            revision: '',
-            deploy: DeployHealth(state: 'ok', when: ''),
-            critical24h: 0,
-            lastCritical: null,
-            problems: [],
-          ),
-          actions: const [
-            SiteRowAction(Icons.article_outlined, 'Log', null),
-          ],
-        ),
-      ),
-    ));
-
-    final buttons = tester.widgetList<IconButton>(find.byType(IconButton));
-    for (final button in buttons) {
-      expect(button.constraints?.minHeight, 28);
-    }
-
-    expect(find.text('HTTP 200'), findsNothing);
-    expect(find.text('deploy ok'), findsNothing);
-    final collapsed = tester.widget<InfoBadge>(
-      find.ancestor(
-        of: find.byIcon(Icons.public),
-        matching: find.byType(InfoBadge),
-      ),
-    );
-    expect(collapsed.iconOnly, isTrue);
-
-    await tester.tap(find.byTooltip('Show details'));
-    await tester.pumpAndSettle();
-    expect(find.text('HTTP 200'), findsOneWidget);
-    expect(find.text('deploy ok'), findsOneWidget);
-    final expanded = tester.widget<InfoBadge>(
-      find.ancestor(
-        of: find.text('HTTP 200'),
-        matching: find.byType(InfoBadge),
-      ),
-    );
-    expect(expanded.iconOnly, isFalse);
   });
 }

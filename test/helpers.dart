@@ -64,7 +64,7 @@ Finder projectCard(String project) => find.ancestor(
       matching: find.byType(Card),
     );
 
-/// Expands a project or temporary server row so its details and extra buttons show.
+/// Expands a project row so its details and extra buttons show.
 Future<void> expandRow(WidgetTester tester, String title) async {
   await tester.tap(find.descendant(
     of: projectCard(title),

@@ -201,6 +201,22 @@ void main() {
       expect(ServerHealth.fromJson(json).security.attacks, isNull);
     });
 
+    test('reads human sizes and the memory percent', () {
+      expect(parseSize('921Mi'), 921 * 1024 * 1024);
+      expect(parseSize('3.8Gi'), closeTo(3.8 * 1024 * 1024 * 1024, 1));
+      expect(parseSize('118G'), 118 * 1024 * 1024 * 1024);
+      expect(parseSize('512K'), 512 * 1024);
+      expect(parseSize('0B'), 0);
+      expect(parseSize('12'), 12);
+      expect(parseSize(''), isNull);
+      expect(parseSize('lots'), isNull);
+
+      expect(const MemoryHealth(total: '3.8Gi', used: '921Mi').percent, 24);
+      expect(const MemoryHealth(total: '2.0Gi', used: '1.9Gi').percent, 95);
+      expect(const MemoryHealth(total: '', used: '921Mi').percent, isNull);
+      expect(const MemoryHealth(total: '0B', used: '0B').percent, isNull);
+    });
+
     test('flattens warnings for the status page', () {
       final warnings = ServerHealth.fromJson(_report()).warnings;
 

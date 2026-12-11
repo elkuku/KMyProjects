@@ -17,6 +17,7 @@ import 'package:kmy_projects/support/server_health.dart';
 import 'package:kmy_projects/support/settings.dart';
 import 'package:kmy_projects/support/site.dart';
 import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/widgets/version_summary_card.dart';
 
 import 'helpers.dart';
 
@@ -216,9 +217,31 @@ class _Preferences extends Preferences {
   Future<(List<Server>, String)> readServers() async => ([vm], 'Test VM');
 }
 
+const _second = Server(
+    name: 'Second',
+    remote: 'second',
+    sshHost: 'second.example.com',
+    baseUrl: 'https://example.org');
+
+/// Two KMyServers, Test VM selected; switching is kept in memory.
+class _TwoServersPreferences extends _Preferences {
+  @override
+  Future<(List<Server>, String)> readServers() async =>
+      ([vm, _second], 'Test VM');
+
+  @override
+  Future<void> writeServers(List<Server> servers, String active) async {}
+}
+
 class _PleskPreferences extends _Preferences {
   @override
   Future<(List<Server>, String)> readServers() async => ([plesk], 'Plesk');
+}
+
+/// A configured server, but none selected ("Own remotes").
+class _NoActivePreferences extends _Preferences {
+  @override
+  Future<(List<Server>, String)> readServers() async => ([vm], '');
 }
 
 class _OneRepoOnVm extends Settings {
@@ -267,19 +290,6 @@ class _OneRepo extends Settings {
       ];
 }
 
-class _NoSitesNoWrite extends Settings {
-  int writes = 0;
-
-  @override
-  Future<List<Site>> readSettings() async => [];
-
-  @override
-  Future<File> writeSettings(List<Site> sites) async {
-    writes++;
-    return File('/dev/null');
-  }
-}
-
 void main() {
   useCommittedGitHubProjectIds();
   group('server status screen', () {
@@ -314,22 +324,72 @@ void main() {
       expect(find.text('0.00, 0.01, 0.05'), findsOneWidget);
     });
 
+    testWidgets('disk and memory have colored usage bars', (tester) async {
+      final json = _json();
+      json['memory'] = {'total': '2.0Gi', 'used': '1.9Gi'};
+      await showScreen(tester, fetch: (_) async => ServerHealth.fromJson(json));
+
+      final bars = tester
+          .widgetList<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator))
+          .toList();
+      // One bar for the disk (88 %), one for memory (95 %): both red.
+      expect(bars.map((bar) => bar.value), [0.88, 0.95]);
+      final error =
+          Theme.of(tester.element(find.text('System'))).colorScheme.error;
+      expect(bars.map((bar) => bar.color), [error, error]);
+      expect(find.text('Disk /'), findsOneWidget);
+      expect(find.text('88%'), findsOneWidget);
+      expect(find.text('95%'), findsOneWidget);
+
+      // A fresh screen, so the healthy report is fetched instead of reused.
+      await tester.pumpWidget(const SizedBox());
+      await showScreen(tester,
+          fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)));
+      final healthy = tester
+          .widgetList<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator))
+          .toList();
+      // 15 % disk and 380Mi of 2.0Gi memory (19 %) stay green.
+      expect(healthy.map((bar) => bar.value), [0.15, 0.19]);
+      expect(healthy.map((bar) => bar.color),
+          [Colors.green.shade700, Colors.green.shade700]);
+    });
+
     testWidgets('a wide report has two columns, a narrow one a single column',
         (tester) async {
       await showScreen(tester,
           fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)));
-      // 1200 px wide (see showScreen): System left, Security right, side by side.
+      // 1200 px wide (see showScreen): System, Updates and Security on the left,
+      // Services, Backup and Mail on the right.
       final system = tester.getTopLeft(find.text('System'));
+      final updates = tester.getTopLeft(find.text('Updates'));
+      final services = tester.getTopLeft(find.text('Services'));
       final security = tester.getTopLeft(find.text('Security'));
-      expect(security.dx, greaterThan(system.dx + 300));
-      expect(security.dy, system.dy);
+      final mail = tester.getTopLeft(find.text('Mail'));
+      expect(services.dx, greaterThan(system.dx + 300));
+      expect(services.dy, system.dy);
+      expect(updates.dx, system.dx);
+      expect(updates.dy, greaterThan(system.dy));
+      expect(security.dx, system.dx);
+      expect(security.dy, greaterThan(updates.dy));
+      expect(mail.dx, services.dx);
+      // Disk and memory are part of the System card; OS updates are in Updates.
+      expect(find.text('Disk, memory'), findsNothing);
+      expect(find.text('Memory'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.ancestor(
+                  of: find.text('Updates'), matching: find.byType(Card)),
+              matching: find.text('OS updates')),
+          findsOneWidget);
 
       tester.view.physicalSize = const Size(600, 3000);
       await tester.pumpAndSettle();
       final narrowSystem = tester.getTopLeft(find.text('System'));
-      final narrowSecurity = tester.getTopLeft(find.text('Security'));
-      expect(narrowSecurity.dx, narrowSystem.dx);
-      expect(narrowSecurity.dy, greaterThan(narrowSystem.dy));
+      final narrowServices = tester.getTopLeft(find.text('Services'));
+      expect(narrowServices.dx, narrowSystem.dx);
+      expect(narrowServices.dy, greaterThan(narrowSystem.dy));
     });
 
     testWidgets('the attacks row shows new-IP logins and opens the summary',
@@ -521,6 +581,86 @@ void main() {
     expect(find.text('Server status…'), findsNothing);
   });
 
+  testWidgets('without a selected server the Server view shows a message only',
+      (tester) async {
+    final fetched = <Server>[];
+    await tester.pumpWidget(MyApp(
+      preferences: _NoActivePreferences(),
+      services: AppServices(
+        settings: _OneSite(),
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => throw Exception('none'),
+        openInTargets: const [],
+        fetchServerHealth: (server) async {
+          fetched.add(server);
+          return ServerHealth.fromJson(_json(healthy: true));
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // The version/security check heads the projects.
+    expect(find.byType(VersionSummaryCard), findsOneWidget);
+
+    await showView(tester, MainView.server);
+    expect(find.text('No server selected'), findsOneWidget);
+    expect(find.byType(ServerStatusPanel), findsNothing);
+    expect(find.byType(VersionSummaryCard), findsNothing);
+  });
+
+  testWidgets('the unmatched-sites note follows the server switch',
+      (tester) async {
+    Map<String, dynamic> site(String name) => {
+          ...(_json(healthy: true)['sites'] as List).single
+              as Map<String, dynamic>,
+          'name': name,
+          'domain': '$name.example',
+        };
+    await tester.pumpWidget(MyApp(
+      preferences: _TwoServersPreferences(),
+      services: AppServices(
+        settings: _OneSite(),
+        fetchInfo: (_) async =>
+            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+        checkRepo: (_, __) async =>
+            const RepoStatus(branch: 'master', uncommitted: 0),
+        readLocal: (_) async => throw Exception('none'),
+        openInTargets: const [],
+        fetchServerHealth: (server) async => ServerHealth.fromJson({
+          ..._json(healthy: true),
+          'sites': [site(server.name == 'Second' ? 'blog' : 'shop')],
+        }),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 site on Test VM has no local project: shop'),
+        findsOneWidget);
+    expect(find.textContaining('on Second'), findsNothing);
+
+    Future<void> choose(String item) async {
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Second  (remote second)');
+    expect(find.text('1 site on Second has no local project: blog'),
+        findsOneWidget);
+    expect(find.textContaining('on Test VM'), findsNothing);
+
+    // Without a selected server the note covers every server.
+    await choose("Each site's own deploy remote");
+    expect(
+        find.textContaining('on Test VM has no local project'), findsOneWidget);
+    expect(
+        find.textContaining('on Second has no local project'), findsOneWidget);
+  });
+
   testWidgets('a selected Plesk server shows a read-only report',
       (tester) async {
     final fetched = <Server>[];
@@ -571,22 +711,16 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // The server's site status reached the site card as icons; the labels wait
-    // for the expanded row.
-    expect(find.text('offline'), findsNothing);
-    expect(find.text('deploy failed'), findsNothing);
-    expect(find.byIcon(Icons.public), findsWidgets);
+    // Only local projects are listed: the server's own site has no local project
+    // here, so no row shows its status; a note above the projects names it.
     expect(
         find.byWidgetPredicate((widget) =>
             widget is Tooltip &&
             (widget.message ?? '')
                 .contains('starter.localhost: not reachable (HTTP 0)')),
+        findsNothing);
+    expect(find.text('1 site on Test VM has no local project: starter'),
         findsOneWidget);
-    await tester.tap(find.byTooltip('Show details').last);
-    await tester.pumpAndSettle();
-    expect(find.text('offline'), findsOneWidget);
-    expect(find.text('deploy failed'), findsOneWidget);
-    expect(find.text('2 CRITICAL'), findsOneWidget);
 
     final panel = find.byWidgetPredicate((w) => w is ServerStatusPanel);
     expect(panel, findsNothing);
@@ -602,66 +736,6 @@ void main() {
     await showView(tester, MainView.projects);
     expect(panel, findsNothing);
     expect(find.byType(ReorderableListView), findsOneWidget);
-  });
-
-  testWidgets('server sites without a project are listed temporarily',
-      (tester) async {
-    tester.view.physicalSize = const Size(1600, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    final settings = _NoSitesNoWrite();
-    final calls = <List<String>>[];
-
-    await tester.pumpWidget(MyApp(
-      preferences: _Preferences(),
-      services: AppServices(
-        settings: settings,
-        fetchInfo: (_) async =>
-            const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
-        checkRepo: (_, __) async =>
-            const RepoStatus(branch: 'master', uncommitted: 0),
-        readLocal: (_) async => throw Exception('none'),
-        openInTargets: const [],
-        fetchServerHealth: (_) async => ServerHealth.fromJson(_json()),
-        run: (_, arguments, onOutput, {workingDirectory}) async {
-          calls.add(arguments);
-          return 0;
-        },
-      ),
-    ));
-    await tester.pumpAndSettle();
-
-    expect(find.text('No projects yet'), findsNothing);
-    expect(find.text('starter'), findsOneWidget);
-    expect(find.text('starter.localhost'), findsOneWidget);
-    expect(settings.writes, 0);
-
-    await expandRow(tester, 'starter');
-    expect(
-        find.textContaining('not in the projects (temporary)'), findsOneWidget);
-    // The dropdown only opens the site; the allowlisted actions are buttons.
-    expect(find.byTooltip('Open in…'), findsOneWidget);
-    await tapRowButton(tester, 'starter', 'Releases…');
-
-    await tester.tap(find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.text('Releases'),
-    ));
-    await tester.pumpAndSettle();
-
-    expect(calls, [
-      [
-        '-p',
-        '2222',
-        'starter@localhost',
-        '/usr/local/sbin/site-deploy',
-        'starter',
-        '--list'
-      ]
-    ]);
-    // A read action does not change anything, so no settings write or reload.
-    expect(settings.writes, 0);
   });
 
   testWidgets('a project not on the server can be created and deployed',
@@ -1220,8 +1294,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Shop'), findsOneWidget);
-    expect(
-        find.textContaining('not in the projects (temporary)'), findsNothing);
     expect(find.byTooltip('Deploy this project to Test VM…'), findsOneWidget);
     await expandRow(tester, 'Shop');
     expect(find.byTooltip('Deploy to Test VM…'), findsOneWidget);
@@ -1237,9 +1309,9 @@ void main() {
     final settings = _TwoEnvironments();
     var removed = false;
     final health = _json(healthy: true);
-    // No project_id on the server: the row is server-only, identified by its
-    // domain, which is unique on the server.
+    // The server site carries the project's id, so it belongs to the Shop row.
     final serverSite = {
+      'project_id': 'elkuku/shop',
       'name': 'shop',
       'domain': vm.siteDomain('shop'),
       'http': 200,
@@ -1280,7 +1352,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tapRowButton(tester, 'shop', 'Remove site…', expand: true);
+    await tapRowButton(tester, 'Shop', 'Remove site on Test VM…', expand: true);
     await tester.tap(find.text('Show dry run'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Remove site'));

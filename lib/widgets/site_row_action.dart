@@ -9,7 +9,7 @@ enum SiteActionPlace {
   details,
 }
 
-/// One allowlisted action on a project or server-only row.
+/// One allowlisted action on a project row.
 class SiteRowAction {
   final IconData icon;
   final String label;

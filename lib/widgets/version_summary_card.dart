@@ -4,11 +4,10 @@ import '../screens/changes_screen.dart' show monoTextStyle;
 import '../support/plural.dart';
 import '../support/version_check.dart';
 
-/// The server half of the read-only version/security check, shown in the left
-/// pane beside the project list. The status panel there already reports the
-/// Plesk version, OS and update count, so this card only adds what is missing:
-/// PHP versions, security candidates and the overall count. Project details
-/// live in the expanded rows of the list itself.
+/// The projects' half of the read-only version/security check, on top of the project
+/// list: advisories and outdated assets/recipes over all projects. Each project's details
+/// live in its expanded row; the server's half (PHP, apt security updates) is
+/// [ServerVersionDetails] in the server panel's Updates card.
 class VersionSummaryCard extends StatelessWidget {
   final VersionReport? report;
   final bool checking;
@@ -38,7 +37,7 @@ class VersionSummaryCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Version / security check',
+                        'Project security check',
                         style: theme.textTheme.titleSmall,
                       ),
                       if (report != null && report.generatedAt != null)
@@ -69,53 +68,19 @@ class VersionSummaryCard extends StatelessWidget {
               _checkingOrWaiting()
             else ...[
               _Summary(
-                urgent: report.hasUrgent,
-                headline: report.hasUrgent
-                    ? 'URGENT: ${countLabel(report.urgentTotal, 'issue')}'
-                    : 'No security issues',
+                urgent: report.urgentAdvisories > 0,
+                headline: report.urgentAdvisories > 0
+                    ? 'URGENT: ${advisoryCount(report.urgentAdvisories)} in '
+                        '${countLabel(report.urgentProjects, 'project')}'
+                    : 'No security advisories',
                 detail: [
                   '${countLabel(report.projects.length, 'project')} checked',
-                  '${advisoryCount(report.urgentAdvisories)} in '
-                      '${countLabel(report.urgentProjects, 'project')}',
                   if (report.outdatedAssetCount > 0)
                     countLabel(report.outdatedAssetCount, 'outdated asset'),
                   if (report.outdatedRecipeCount > 0)
                     countLabel(report.outdatedRecipeCount, 'outdated recipe'),
-                  if (report.server != null)
-                    countLabel(report.urgentUpdates, 'server update'),
                 ].join(' · '),
               ),
-              if (report.serverError case final error?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(error, style: TextStyle(color: colors.error)),
-                ),
-              if (report.server case final server?) ...[
-                const SizedBox(height: 10),
-                // Plesk version, OS and update count are in the status pane above;
-                // repeating them here would show the same values twice on the left.
-                if (server.phpVersion.isNotEmpty)
-                  _Row(label: 'PHP CLI', value: server.phpVersion),
-                if (server.phpFpm.isNotEmpty)
-                  _Row(label: 'PHP FPM', value: server.phpFpm),
-                const SizedBox(height: 8),
-                _StatusLine(
-                  ok: server.urgentUpdates == 0,
-                  label: server.urgentUpdates == 0
-                      ? 'No security updates in '
-                          '${countLabel(server.pendingUpdates, 'apt candidate')}'
-                      : 'URGENT: '
-                          '${countLabel(server.urgentUpdates, 'security update')}',
-                ),
-                for (final update in server.updates)
-                  _PackageRow(
-                    name: update.name,
-                    versions: update.version.isEmpty
-                        ? update.origin
-                        : '${update.version}  ${update.origin}',
-                    warning: update.security,
-                  ),
-              ],
             ],
           ],
         ),
@@ -125,11 +90,73 @@ class VersionSummaryCard extends StatelessWidget {
 
   // The header already has the spinner; don't repeat it in the body.
   Widget _checkingOrWaiting() => Text(
-        checking
-            ? 'Checking the server and saved projects…'
-            : 'No check has run yet.',
+        checking ? 'Checking the saved projects…' : 'No check has run yet.',
         overflow: TextOverflow.ellipsis,
       );
+}
+
+/// The server's half of the version/security check: PHP versions and the apt candidates
+/// with their security updates. Shown inside the server panel's Updates card, below the
+/// OS update lines; the check runs against the selected server.
+class ServerVersionDetails extends StatelessWidget {
+  final VersionReport? report;
+  final bool checking;
+
+  const ServerVersionDetails({super.key, this.report, this.checking = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final report = this.report;
+    final server = report?.server;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (checking)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text('Checking PHP and apt updates…'),
+              ],
+            ),
+          ),
+        if (report == null && !checking) const Text('No check has run yet.'),
+        if (report?.serverError case final error?)
+          Text(error, style: TextStyle(color: colors.error)),
+        if (server != null) ...[
+          if (server.phpVersion.isNotEmpty)
+            _Row(label: 'PHP CLI', value: server.phpVersion),
+          if (server.phpFpm.isNotEmpty)
+            _Row(label: 'PHP FPM', value: server.phpFpm),
+          const SizedBox(height: 6),
+          _StatusLine(
+            ok: server.urgentUpdates == 0,
+            label: server.urgentUpdates == 0
+                ? 'No security updates in '
+                    '${countLabel(server.pendingUpdates, 'apt candidate')}'
+                : 'URGENT: '
+                    '${countLabel(server.urgentUpdates, 'security update')}',
+          ),
+          for (final update in server.updates)
+            _PackageRow(
+              name: update.name,
+              versions: update.version.isEmpty
+                  ? update.origin
+                  : '${update.version}  ${update.origin}',
+              warning: update.security,
+            ),
+        ],
+      ],
+    );
+  }
 }
 
 class _Summary extends StatelessWidget {

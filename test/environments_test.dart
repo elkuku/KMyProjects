@@ -456,9 +456,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // No local project matches: duplicate local ids rejected + no name/domain
-      // fallback. The server site is shown temporarily, not merged into a project.
-      await expandRow(tester, 'shop');
-      expect(find.textContaining('not in the projects'), findsOneWidget);
+      // fallback. The server site is not merged into a project and not listed as
+      // a row; the note above the projects names it.
+      expect(find.text('shop'), findsNothing);
+      expect(find.textContaining('has no local project: shop'), findsOneWidget);
       expect(find.text('Shop A'), findsOneWidget);
       expect(find.text('Shop B'), findsOneWidget);
     });
