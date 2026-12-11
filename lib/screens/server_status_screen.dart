@@ -33,9 +33,9 @@ class ServerStatusPanel extends StatelessWidget {
   /// The existing new-site wizard, linked here so site creation stays in one place.
   final NewSiteFromServer? onNewSite;
 
-  /// Optional content directly below the server title, before the health report.
-  /// The main window puts the version/security card here; the standalone screen
-  /// leaves it out.
+  /// Optional card in the report's right column, below Updates (also shown while the
+  /// report loads or fails). The main window puts the version/security card here; the
+  /// standalone screen leaves it out.
   final Widget? leading;
 
   /// Called after a local VM starts successfully; falls back to [onReload].
@@ -75,24 +75,24 @@ class ServerStatusPanel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('Server: ${server.name}',
-                  style: theme.textTheme.titleMedium),
-            ),
-          ],
-        ),
-        if (server.isVm) ...[
-          const SizedBox(height: 8),
-          _VmControls(
-            server: server,
-            run: run,
-            onVmStarted: onVmStarted,
-            onReload: onReload,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('Server: ${server.name}',
+                    style: theme.textTheme.titleMedium),
+              ),
+              if (server.isVm)
+                _VmControls(
+                  server: server,
+                  run: run,
+                  onVmStarted: onVmStarted,
+                  onReload: onReload,
+                ),
+            ],
           ),
-        ],
-        if (leading case final Widget content?) content,
+        ),
         FutureBuilder<ServerHealth>(
           future: report,
           builder: (context, snapshot) {
@@ -116,20 +116,31 @@ class ServerStatusPanel extends StatelessWidget {
                       icon: const Icon(Icons.refresh),
                       label: const Text('Try again'),
                     ),
+                    if (leading case final Widget content?) ...[
+                      const SizedBox(height: 16),
+                      content,
+                    ],
                   ],
                 ),
               );
             }
             if (!snapshot.hasData) {
-              return const SizedBox(
-                  height: 160,
-                  child: Center(child: CircularProgressIndicator()));
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(
+                      height: 160,
+                      child: Center(child: CircularProgressIndicator())),
+                  if (leading case final Widget content?) content,
+                ],
+              );
             }
             return ServerStatusReport(
               report: snapshot.data!,
               onAction: (action) => _runAction(context, action),
               actions: actions,
               onNewSite: onNewSite,
+              extra: leading,
             );
           },
         ),
@@ -328,19 +339,39 @@ class ServerStatusReport extends StatelessWidget {
   final List<ServerAction> actions;
   final NewSiteFromServer? onNewSite;
 
+  /// Shown in the right column below Updates (the main window's version card).
+  final Widget? extra;
+
   const ServerStatusReport({
     super.key,
     required this.report,
     required this.onAction,
     this.actions = ServerAction.serverActions,
     this.onNewSite,
+    this.extra,
   });
+
+  /// From this width on, the sections sit in two columns.
+  static const twoColumnWidth = 760.0;
 
   @override
   Widget build(BuildContext context) {
     final generated =
         report.generatedAt?.toLocal().toString().substring(0, 19) ?? '-';
     final warnings = report.warnings;
+
+    final left = <Widget>[
+      _system(),
+      _services(),
+      _diskMemory(),
+      if (report.backup.supported) _backup(),
+      if (report.mail.supported) _mail(),
+    ];
+    final right = <Widget>[
+      if (report.security.supported) _security(context, generated),
+      _updates(),
+      if (extra case final Widget widget?) widget,
+    ];
 
     return Padding(
       padding: const EdgeInsets.all(12),
@@ -357,13 +388,14 @@ class ServerStatusReport extends StatelessWidget {
                     ok: true, label: 'Everything looks OK', value: ''),
               for (final warning in warnings)
                 _StatusLine(ok: false, label: warning, value: ''),
-              const SizedBox(height: 4),
-              if (actions.isNotEmpty || onNewSite != null)
+              if (actions.isNotEmpty || onNewSite != null) ...[
+                const SizedBox(height: 6),
                 _Actions(
                   actions: actions,
                   onAction: onAction,
                   onNewSite: onNewSite,
                 ),
+              ],
             ],
           ),
           if (report.isPlesk)
@@ -375,139 +407,195 @@ class ServerStatusReport extends StatelessWidget {
             ),
           if (report.panelErrors.isNotEmpty)
             _PanelErrors(lines: report.panelErrors),
-          _Section(
-            title: 'System',
-            children: [
-              _Row(label: 'OS', value: report.system.os),
-              _Row(label: 'Kernel', value: report.system.kernel),
-              _Row(label: 'Uptime', value: report.system.uptime),
-              _StatusLine(
-                ok: !report.system.rebootRequired,
-                label: report.system.rebootRequired
-                    ? 'Reboot required by ${report.system.rebootPackages.join(', ')}'
-                    : 'No reboot required',
-                value: '',
-              ),
-            ],
-          ),
-          _Section(
-            title: 'Services',
-            children: [
-              for (final service in report.services)
-                _StatusLine(
-                  ok: service.ok,
-                  label: service.name,
-                  value: service.state,
-                ),
-              if (report.failedUnits.isNotEmpty)
-                _StatusLine(
-                  ok: false,
-                  label: 'Failed units',
-                  value: report.failedUnits.join(', '),
-                ),
-            ],
-          ),
-          _Section(
-            title: 'Disk, memory',
-            children: [
-              for (final entry in report.disk)
-                _StatusLine(
-                  ok: entry.percent < 85,
-                  label: '${entry.mount}  ${entry.used} of ${entry.size}',
-                  value: '${entry.percent}% (${entry.available} free)',
-                ),
-              _Row(
-                  label: 'Memory',
-                  value: '${report.memory.used} of ${report.memory.total}'),
-            ],
-          ),
-          _Section(
-            title: report.security.supported ? 'Updates, security' : 'Updates',
-            children: [
-              _Row(
-                  label: 'OS updates',
-                  value: '${report.updates.pending} pending'),
-              if (report.updates.lastUnattended.isNotEmpty)
-                _Row(
-                    label: 'Last unattended upgrade',
-                    value: report.updates.lastUnattended),
-              if (report.security.supported) ...[
-                if (report.security.attacks case final attacks?) ...[
-                  _Row(
-                    label: 'Attacks (24 h)',
-                    value: '${attacks.sshFailed} SSH failures, '
-                        '${attacks.webProbes} web probes, ${attacks.bans} bans',
-                    tooltip: 'Attack summary and logins of the last 24 h',
-                    onTap: () => showSecurityDialog(
-                      context,
-                      security: report.security,
-                      generatedAt: generated,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < twoColumnWidth) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [...left, ...right],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: left,
                     ),
                   ),
-                  for (final login in attacks.newIpLogins)
-                    _StatusLine(
-                      ok: false,
-                      label: 'SSH login from new IP ${login.ip}',
-                      value:
-                          '(${login.user}, ${login.last.replaceAll('T', ' ')} UTC)',
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: right,
                     ),
+                  ),
                 ],
-                _Row(
-                  label: 'fail2ban sshd',
-                  value:
-                      '${report.security.bannedNow} banned now, ${report.security.bannedTotal} total',
-                  tooltip: 'fail2ban details',
-                  onTap: () => showSecurityDialog(
-                    context,
-                    security: report.security,
-                    generatedAt: generated,
-                    initialTab: SecurityTab.fail2ban,
-                  ),
-                ),
-                _Row(
-                  label: 'Listening ports',
-                  value: report.security.listening.join(', '),
-                ),
-                _Row(
-                  label: 'Firewall',
-                  value: report.security.firewall.join(', '),
-                ),
-              ],
-            ],
+              );
+            },
           ),
-          if (report.backup.supported)
-            _Section(
-              title: 'Backup',
-              children: [
-                _StatusLine(
-                  ok: report.backup.ok,
-                  label: report.backup.lastOk.isEmpty
-                      ? 'No backup yet'
-                      : 'Last ok ${report.backup.lastOk} '
-                          '(${report.backup.ageHours} h ago, ${report.backup.sets} sets)',
-                  value: '',
-                ),
-              ],
-            ),
-          if (report.mail.supported)
-            _Section(
-              title: 'Mail',
-              children: [
-                _StatusLine(
-                  ok: report.mail.configured && report.mail.ok,
-                  label: report.mail.configured
-                      ? 'Send-only mail'
-                      : 'Mail is not set up',
-                  value: report.mail.last.isEmpty
-                      ? 'nothing sent yet'
-                      : report.mail.last,
-                ),
-              ],
-            ),
         ],
       ),
     );
   }
+
+  Widget _system() {
+    final system = report.system;
+    final os = osWithoutKernel(system.os);
+    final uptime = parseUptime(system.uptime);
+    return _Section(
+      title: 'System',
+      children: [
+        _Row(label: 'OS', value: os),
+        if (system.kernel.isNotEmpty)
+          _Row(label: 'Kernel', value: system.kernel),
+        if (uptime == null)
+          _Row(label: 'Uptime', value: system.uptime.trim())
+        else ...[
+          _Row(label: 'Up', value: uptime.up),
+          _Row(label: 'Load', value: uptime.load),
+        ],
+        _StatusLine(
+          ok: !system.rebootRequired,
+          label: system.rebootRequired
+              ? 'Reboot required by ${system.rebootPackages.join(', ')}'
+              : 'No reboot required',
+          value: '',
+        ),
+      ],
+    );
+  }
+
+  Widget _services() => _Section(
+        title: 'Services',
+        children: [
+          for (final service in report.services)
+            _StatusLine(
+                ok: service.ok, label: service.name, value: service.state),
+          if (report.failedUnits.isNotEmpty)
+            _StatusLine(
+              ok: false,
+              label: 'Failed units',
+              value: report.failedUnits.join(', '),
+            ),
+        ],
+      );
+
+  Widget _diskMemory() => _Section(
+        title: 'Disk, memory',
+        children: [
+          for (final entry in report.disk)
+            _StatusLine(
+              ok: entry.percent < 85,
+              label: '${entry.mount}  ${entry.used} of ${entry.size}',
+              value: '${entry.percent}% (${entry.available} free)',
+            ),
+          _Row(
+              label: 'Memory',
+              value: '${report.memory.used} of ${report.memory.total}'),
+        ],
+      );
+
+  Widget _backup() => _Section(
+        title: 'Backup',
+        children: [
+          _StatusLine(
+            ok: report.backup.ok,
+            label: report.backup.lastOk.isEmpty
+                ? 'No backup yet'
+                : 'Last ok ${report.backup.lastOk} '
+                    '(${report.backup.ageHours} h ago, ${report.backup.sets} sets)',
+            value: '',
+          ),
+        ],
+      );
+
+  Widget _mail() => _Section(
+        title: 'Mail',
+        children: [
+          _StatusLine(
+            ok: report.mail.configured && report.mail.ok,
+            label: report.mail.configured
+                ? 'Send-only mail'
+                : 'Mail is not set up',
+            value: report.mail.last.isEmpty
+                ? 'nothing sent yet'
+                : report.mail.last,
+          ),
+        ],
+      );
+
+  Widget _updates() => _Section(
+        title: 'Updates',
+        children: [
+          _Row(label: 'OS updates', value: '${report.updates.pending} pending'),
+          if (report.updates.lastUnattended.isNotEmpty)
+            _Row(
+                label: 'Last unattended upgrade',
+                value: report.updates.lastUnattended),
+        ],
+      );
+
+  Widget _security(BuildContext context, String generated) {
+    final security = report.security;
+    return _Section(
+      title: 'Security',
+      children: [
+        if (security.attacks case final attacks?) ...[
+          _Row(
+            label: 'Attacks (24 h)',
+            value: '${attacks.sshFailed} SSH failures, '
+                '${attacks.webProbes} web probes, ${attacks.bans} bans',
+            tooltip: 'Attack summary and logins of the last 24 h',
+            onTap: () => showSecurityDialog(
+              context,
+              security: security,
+              generatedAt: generated,
+            ),
+          ),
+          for (final login in attacks.newIpLogins)
+            _StatusLine(
+              ok: false,
+              label: 'SSH login from new IP ${login.ip}',
+              value: '(${login.user}, ${login.last.replaceAll('T', ' ')} UTC)',
+            ),
+        ],
+        _Row(
+          label: 'fail2ban sshd',
+          value:
+              '${security.bannedNow} banned now, ${security.bannedTotal} total',
+          tooltip: 'fail2ban details',
+          onTap: () => showSecurityDialog(
+            context,
+            security: security,
+            generatedAt: generated,
+            initialTab: SecurityTab.fail2ban,
+          ),
+        ),
+        _Row(label: 'Listening ports', value: security.listening.join(', ')),
+        _Row(label: 'Firewall', value: security.firewall.join(', ')),
+      ],
+    );
+  }
+}
+
+/// server-health's OS line is "Debian GNU/Linux 13 (trixie), kernel 6.12.48+deb13-amd64"; the
+/// kernel has its own row.
+String osWithoutKernel(String os) =>
+    os.replaceFirst(RegExp(r',\s*kernel\s+\S+\s*$'), '');
+
+/// Splits `uptime` output (" 14:49:51 up 1 day,  1:09,  2 users,  load average: 0.00, 0.01, 0.00")
+/// into "1 day, 1:09" and "0.00, 0.01, 0.00"; null when it does not look like that.
+({String up, String load})? parseUptime(String uptime) {
+  final match =
+      RegExp(r'\bup\s+(.*?),\s+\d+\s+users?,\s+load averages?:\s*(.+)$')
+          .firstMatch(uptime.trim());
+  if (match == null) return null;
+  return (
+    up: match.group(1)!.replaceAll(RegExp(r'\s+'), ' '),
+    load: match.group(2)!.trim(),
+  );
 }
 
 IconData _icon(ServerAction action) => switch (action.id) {

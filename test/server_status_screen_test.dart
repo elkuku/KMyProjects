@@ -298,6 +298,40 @@ void main() {
       expect(find.text('Sites (1)'), findsNothing);
     });
 
+    testWidgets('System shows the kernel once and splits the uptime',
+        (tester) async {
+      final json = _json(healthy: true);
+      json['system']['os'] = 'Debian GNU/Linux 13 (trixie), kernel 6.12.48';
+      json['system']['kernel'] = '6.12.48';
+      json['system']['uptime'] =
+          ' 14:49:51 up 1 day,  1:09,  2 users,  load average: 0.00, 0.01, 0.05';
+      await showScreen(tester, fetch: (_) async => ServerHealth.fromJson(json));
+
+      expect(find.text('Debian GNU/Linux 13 (trixie)'), findsOneWidget);
+      expect(find.textContaining('kernel'), findsNothing);
+      expect(find.text('6.12.48'), findsOneWidget);
+      expect(find.text('1 day, 1:09'), findsOneWidget);
+      expect(find.text('0.00, 0.01, 0.05'), findsOneWidget);
+    });
+
+    testWidgets('a wide report has two columns, a narrow one a single column',
+        (tester) async {
+      await showScreen(tester,
+          fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)));
+      // 1200 px wide (see showScreen): System left, Security right, side by side.
+      final system = tester.getTopLeft(find.text('System'));
+      final security = tester.getTopLeft(find.text('Security'));
+      expect(security.dx, greaterThan(system.dx + 300));
+      expect(security.dy, system.dy);
+
+      tester.view.physicalSize = const Size(600, 3000);
+      await tester.pumpAndSettle();
+      final narrowSystem = tester.getTopLeft(find.text('System'));
+      final narrowSecurity = tester.getTopLeft(find.text('Security'));
+      expect(narrowSecurity.dx, narrowSystem.dx);
+      expect(narrowSecurity.dy, greaterThan(narrowSystem.dy));
+    });
+
     testWidgets('the attacks row shows new-IP logins and opens the summary',
         (tester) async {
       await showScreen(
@@ -315,7 +349,10 @@ void main() {
       await tester.tap(find.text('Attacks (24 h)'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Security'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog), matching: find.text('Security')),
+          findsOneWidget);
       expect(find.text('SSH logins'), findsOneWidget);
       expect(find.textContaining('deploy@192.0.2.99'), findsOneWidget);
       expect(find.textContaining('NEW IP'), findsOneWidget);
@@ -473,6 +510,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fetched, [vm]);
+    // The project list is the start view; the status waits in the Server view.
+    expect(find.text('Server: Test VM'), findsNothing);
+    await showView(tester, MainView.server);
     expect(find.text('Server: Test VM'), findsOneWidget);
     expect(find.text('Everything looks OK'), findsOneWidget);
 
@@ -503,13 +543,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(fetched, [plesk]);
+    await showView(tester, MainView.server);
     expect(find.text('Server: Plesk'), findsOneWidget);
     expect(find.text('Everything looks OK'), findsOneWidget);
     expect(find.text('Run backup'), findsNothing);
     expect(find.text('New site…'), findsNothing);
   });
 
-  testWidgets('a wide window shows the status beside the site list',
+  testWidgets('the main window shows the projects or the server, one at a time',
       (tester) async {
     tester.view.physicalSize = const Size(2000, 900);
     tester.view.devicePixelRatio = 1;
@@ -548,10 +589,19 @@ void main() {
     expect(find.text('2 CRITICAL'), findsOneWidget);
 
     final panel = find.byWidgetPredicate((w) => w is ServerStatusPanel);
-    final row = find.ancestor(
-        of: panel, matching: find.byWidgetPredicate((w) => w is Row));
-    expect(find.descendant(of: row, matching: find.byType(ReorderableListView)),
+    expect(panel, findsNothing);
+    // The Server button shows the problem count while the projects are shown.
+    final report = ServerHealth.fromJson(_json());
+    expect(find.byTooltip('${report.warnings.length} problems on Test VM'),
         findsOneWidget);
+
+    await showView(tester, MainView.server);
+    expect(panel, findsOneWidget);
+    expect(find.byType(ReorderableListView), findsNothing);
+
+    await showView(tester, MainView.projects);
+    expect(panel, findsNothing);
+    expect(find.byType(ReorderableListView), findsOneWidget);
   });
 
   testWidgets('server sites without a project are listed temporarily',

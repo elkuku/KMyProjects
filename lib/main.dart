@@ -243,6 +243,9 @@ class _MyHomePageState extends State<MyHomePage> {
   final Map<String, Future<ServerHealth>> _health = {};
   final Map<String, List<SiteHealth>> _siteHealth = {};
 
+  /// The main window shows one view at a time: the projects or the server.
+  MainView view = MainView.projects;
+
   /// The workstation's local backup folder (app-wide preference).
   String localBackupFolder = LocalDbBackups.defaultFolder;
 
@@ -1704,34 +1707,70 @@ class _MyHomePageState extends State<MyHomePage> {
       },
     );
 
-    // The server half of the check moved to the left pane; each project's half
+    // The server half of the check is in the Server view; each project's half
     // stays in its row, collapsed as badges and expanded as full details.
     return siteInfos.isEmpty && extra.isEmpty ? _emptyState(context) : list;
   }
 
-  /// The version/security summary and the selected server's status are always on
-  /// the left, beside the sites. The Linux window has a minimum width
-  /// (linux/runner/my_application.cc) so both panes fit.
+  /// One view at a time, switched in the app bar: the project list, or the selected server's
+  /// status with the version/security summary (just the summary without a server check).
   Widget _body(BuildContext context) {
     if (!loaded) return const Center(child: CircularProgressIndicator());
-    final server = _active;
+    if (view == MainView.projects) return _siteList(context);
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 400,
-          child: SingleChildScrollView(
-            child: server != null &&
-                    server.hasHealthCheck &&
-                    _health[server.name] != null
-                ? _statusPane(server)
-                : _versionSummary(),
-          ),
+    final server = _active;
+    return SingleChildScrollView(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: server != null &&
+                  server.hasHealthCheck &&
+                  _health[server.name] != null
+              ? _statusPane(server)
+              : _versionSummary(),
         ),
-        const VerticalDivider(width: 1),
-        Expanded(child: _siteList(context)),
-      ],
+      ),
+    );
+  }
+
+  /// Projects | Server. The Server button carries the active server's problem count, so a
+  /// problem stays visible from the project list.
+  Widget _viewSwitch() {
+    final server = _active;
+    final report = server == null ? null : _health[server.name];
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: FutureBuilder<ServerHealth>(
+        future: report,
+        builder: (context, snapshot) {
+          final problems = snapshot.data?.warnings.length ?? 0;
+          return SegmentedButton<MainView>(
+            showSelectedIcon: false,
+            segments: [
+              const ButtonSegment(
+                value: MainView.projects,
+                icon: Icon(Icons.view_list_outlined),
+                label: Text('Projects'),
+              ),
+              ButtonSegment(
+                value: MainView.server,
+                icon: Badge(
+                  isLabelVisible: problems > 0,
+                  label: Text('$problems'),
+                  child: const Icon(Icons.dns_outlined),
+                ),
+                label: const Text('Server'),
+                tooltip: problems > 0
+                    ? '$problems ${problems == 1 ? 'problem' : 'problems'} on ${server!.name}'
+                    : null,
+              ),
+            ],
+            selected: {view},
+            onSelectionChanged: (selected) =>
+                setState(() => view = selected.single),
+          );
+        },
+      ),
     );
   }
 
@@ -1745,6 +1784,7 @@ class _MyHomePageState extends State<MyHomePage> {
           buildStamp: widget.buildStamp,
         ),
         actions: [
+          _viewSwitch(),
           _serverMenu(),
           if (switchingServer)
             const Padding(
@@ -1780,3 +1820,6 @@ class _MyHomePageState extends State<MyHomePage> {
     );
   }
 }
+
+/// What the main window shows: the project list or the selected server.
+enum MainView { projects, server }

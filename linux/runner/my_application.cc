@@ -226,9 +226,9 @@ static void my_application_activate(GApplication* application) {
     gtk_window_set_title(window, "KMyProjects");
   }
 
-  // The main screen keeps the server status beside the site list, so don't let the
-  // window shrink below the width both panes need (see _body in lib/main.dart).
-  gtk_widget_set_size_request(GTK_WIDGET(window), 1100, 600);
+  // The main screen shows one view at a time (projects or server, see _body in
+  // lib/main.dart); below this the app bar's buttons no longer fit.
+  gtk_widget_set_size_request(GTK_WIDGET(window), 800, 600);
   restore_window_state(self, window);
   self->window = GTK_WIDGET(window);
   g_signal_connect(window, "destroy",

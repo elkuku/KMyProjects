@@ -15,6 +15,8 @@ import 'package:kmy_projects/support/site_info.dart';
 import 'package:kmy_projects/support/version_check.dart';
 import 'package:kmy_projects/widgets/version_summary_card.dart';
 
+import 'helpers.dart';
+
 const plesk = Server(
   name: 'Plesk elkuku.dev',
   remote: 'elkuku.dev',
@@ -236,7 +238,7 @@ Finder tooltipContaining(String text) => find.byWidgetPredicate(
     (widget) => widget is Tooltip && (widget.message ?? '').contains(text));
 
 void main() {
-  testWidgets('the check fills the left summary and the project rows',
+  testWidgets('the check fills the server summary and the project rows',
       (tester) async {
     var checked = 0;
     await showApp(tester, check: () async {
@@ -246,6 +248,9 @@ void main() {
 
     expect(checked, 1);
     expect(find.byTooltip('Version check'), findsNothing);
+    // The project list is the start view; the summary is in the Server view.
+    expect(find.byType(VersionSummaryCard), findsNothing);
+    await showView(tester, MainView.server);
     expect(find.byType(VersionSummaryCard), findsOneWidget);
     expect(
       find.ancestor(
@@ -262,6 +267,10 @@ void main() {
     expect(find.text('Debian GNU/Linux 13 (trixie)'), findsNothing);
     expect(find.text('PHP CLI'), findsOneWidget);
     expect(find.text('URGENT: 1 security update'), findsOneWidget);
+    // The summary counts outdated assets and recipes over all projects.
+    expect(find.textContaining('1 outdated asset'), findsOneWidget);
+    expect(find.textContaining('1 outdated recipe'), findsOneWidget);
+    await showView(tester, MainView.projects);
     // Collapsed project badges are icons only; their text lives in the tooltip
     // until the row is expanded.
     expect(find.text('URGENT: 1 advisory'), findsNothing);
@@ -269,8 +278,6 @@ void main() {
     expect(tooltipContaining('bootstrap 5.2.0 → 5.3.0'), findsOneWidget);
     expect(tooltipContaining('symfony/framework-bundle (update available)'),
         findsOneWidget);
-    expect(find.textContaining('1 outdated asset'), findsOneWidget);
-    expect(find.textContaining('1 outdated recipe'), findsOneWidget);
     expect(tooltipContaining('Symfony 8.1.11 → 8.2.0'), findsOneWidget);
     expect(find.byTooltip('No composer.lock'), findsOneWidget);
   });
@@ -368,11 +375,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    expect(
-        find.text('Checking the server and saved projects…'), findsOneWidget);
     expect(find.byTooltip('Checking versions and advisories…'), findsWidgets);
     expect(find.textContaining('Switching server…'), findsNothing);
     expect(find.textContaining('data…'), findsNothing);
+
+    // The SegmentedButton animates; pump instead of settling while the check waits.
+    await tester.tap(find.descendant(
+        of: find.byType(SegmentedButton<MainView>),
+        matching: find.text('Server')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(
+        find.text('Checking the server and saved projects…'), findsOneWidget);
 
     gate.complete(report());
     await tester.pumpAndSettle();
@@ -391,10 +406,13 @@ void main() {
     await tester.tap(find.byTooltip('Refresh sites, server status and checks'));
     await tester.pumpAndSettle();
 
+    await showView(tester, MainView.server);
     expect(
         find.textContaining('Version check failed: composer is not installed'),
         findsOneWidget);
     expect(find.text('URGENT: 2 issues'), findsOneWidget);
+    await showView(tester, MainView.projects);
+    expect(tooltipContaining('CVE-2026-133745'), findsOneWidget);
   });
 
   testWidgets('project refresh checks only that project and its servers',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kmy_projects/main.dart' show MainView;
 import 'package:kmy_projects/support/preferences.dart';
 import 'package:kmy_projects/support/server.dart';
 import 'package:kmy_projects/support/site.dart';
@@ -30,9 +31,8 @@ Site legacySite({
   return Site(
     name: name.isNotEmpty ? name : host,
     repoPath: repoPath.isNotEmpty ? repoPath : '~/repos/$host',
-    githubRepo: githubRepo.isNotEmpty
-        ? githubRepo
-        : 'https://github.com/elkuku/$host',
+    githubRepo:
+        githubRepo.isNotEmpty ? githubRepo : 'https://github.com/elkuku/$host',
     devUrl: devUrl,
     targets: [target],
   );
@@ -105,4 +105,13 @@ void useCommittedGitHubProjectIds() {
         return owner == null ? null : '${owner.$1}/${owner.$2}';
       });
   tearDown(() => Site.committedProjectIdReader = null);
+}
+
+/// Switches the main window to [view] with the app bar's Projects | Server buttons.
+Future<void> showView(WidgetTester tester, MainView view) async {
+  await tester.tap(find.descendant(
+    of: find.byType(SegmentedButton<MainView>),
+    matching: find.text(view == MainView.projects ? 'Projects' : 'Server'),
+  ));
+  await tester.pumpAndSettle();
 }
