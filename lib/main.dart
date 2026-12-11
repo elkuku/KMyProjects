@@ -80,7 +80,7 @@ Future<void> _runOpenAction(
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Could not open it: $e')),
+      SnackBar(content: Text('Could not open it: $e'), persist: false),
     );
   }
 }
@@ -1018,7 +1018,14 @@ class _MyHomePageState extends State<MyHomePage> {
   void _showMessage(String text, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), action: action));
+      ..showSnackBar(SnackBar(
+        content: Text(text),
+        action: action,
+        // Flutter keeps a snack bar with an action visible until it is tapped
+        // (persist defaults to action != null). Ours should always go away.
+        persist: false,
+        duration: Duration(seconds: action == null ? 4 : 8),
+      ));
   }
 
   /// Saves the sites; a failure is shown, the list keeps the change.

@@ -425,6 +425,20 @@ void main() {
     expect(settings.sites.map((s) => s.name), ['Shop', 'Blog']);
   });
 
+  testWidgets('the removed message goes away by itself', (tester) async {
+    await showApp(tester, [_shop, _blog]);
+
+    await tapRowButton(tester, 'Shop', 'Remove', expand: true);
+    final message = find.text('Removed Shop');
+    expect(message, findsOneWidget);
+
+    // The Undo snack bar carries an action, which Flutter would keep on screen
+    // forever; it has to time out like every other message.
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    expect(message, findsNothing);
+  });
+
   testWidgets('drag a site to another place', (tester) async {
     await showApp(tester, [_shop, _blog]);
 
