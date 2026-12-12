@@ -16,7 +16,8 @@ class ServerAction {
   final ServerActionRisk risk;
   final List<String> argv;
 
-  /// True for `site-remove`: a dry run is shown before the confirmed call.
+  /// True for `site-remove` and `server-update`: a dry run is shown before the confirmed call,
+  /// which adds `--yes`.
   final bool dryRun;
 
   const ServerAction({
@@ -50,6 +51,20 @@ class ServerAction {
     target: ServerActionTarget.host,
     risk: ServerActionRisk.write,
     argv: ['/usr/local/sbin/mail-setup', '--test'],
+  );
+
+  static const phpUpdate = ServerAction(
+    id: 'phpUpdate',
+    label: 'Update PHP',
+    description:
+        'Installs the pending PHP updates from packages.sury.org, nothing else. A dry run '
+        'lists them first.',
+    confirmation:
+        'Install these PHP updates? PHP-FPM restarts, so the sites pause for a few seconds.',
+    target: ServerActionTarget.host,
+    risk: ServerActionRisk.write,
+    argv: ['/usr/local/sbin/server-update', '--php'],
+    dryRun: true,
   );
 
   static const releases = ServerAction(
@@ -131,6 +146,7 @@ class ServerAction {
   static const all = [
     backup,
     mailTest,
+    phpUpdate,
     releases,
     rollback,
     logDeploy,
@@ -140,7 +156,7 @@ class ServerAction {
     remove,
   ];
 
-  static const serverActions = [backup, mailTest];
+  static const serverActions = [backup, mailTest, phpUpdate];
   static const siteActions = [
     releases,
     rollback,

@@ -504,6 +504,42 @@ void main() {
       expect(find.text('Run backup finished'), findsOneWidget);
     });
 
+    testWidgets('Update PHP shows the dry run, then installs on confirmation',
+        (tester) async {
+      final calls = <List<String>>[];
+      await showScreen(
+        tester,
+        fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)),
+        run: (_, arguments, onOutput, {workingDirectory}) async {
+          calls.add(arguments);
+          onOutput(arguments.last == '--yes'
+              ? 'php8.5-fpm: active'
+              : 'php8.5-fpm 8.5.13-3 -> 8.5.13-4');
+          return 0;
+        },
+      );
+
+      await tester.tap(find.text('Update PHP'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update PHP: dry run'), findsOneWidget);
+      await tester.tap(find.text('Show dry run'));
+      await tester.pumpAndSettle();
+
+      expect(calls.single.last, '--php');
+      expect(find.text('php8.5-fpm 8.5.13-3 -> 8.5.13-4'), findsOneWidget);
+      expect(find.text('Update PHP?'), findsOneWidget);
+      expect(find.textContaining('PHP-FPM restarts'), findsOneWidget);
+      expect(find.text('Also drop the database and its role'), findsNothing);
+
+      await tester.tap(find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.widgetWithText(FilledButton, 'Update PHP')));
+      await tester.pumpAndSettle();
+      expect(calls.last.sublist(3),
+          ['/usr/local/sbin/server-update', '--php', '--yes']);
+      expect(find.text('Update PHP finished'), findsOneWidget);
+    });
+
     testWidgets('links to the existing new-site wizard', (tester) async {
       var opened = 0;
       await showScreen(

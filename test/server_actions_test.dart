@@ -30,6 +30,21 @@ void main() {
       );
     });
 
+    test('Update PHP is a dry run first, --yes only when confirmed', () {
+      const base = [
+        '-p',
+        '2222',
+        'root@localhost',
+        '/usr/local/sbin/server-update',
+        '--php'
+      ];
+      expect(ServerAction.phpUpdate.sshArgs(vm, ''), base);
+      expect(ServerAction.phpUpdate.sshArgs(vm, '', confirmed: true),
+          [...base, '--yes']);
+      expect(() => ServerAction.phpUpdate.command('', dropDb: true),
+          throwsArgumentError);
+    });
+
     test('site actions run as the site user', () {
       expect(
         ServerAction.releases.sshArgs(vm, 'starter'),
@@ -101,10 +116,10 @@ void main() {
     });
 
     test('the allowlist is explicit', () {
-      expect(ServerAction.all.length, 9);
+      expect(ServerAction.all.length, 10);
       expect(ServerAction.all, contains(ServerAction.remove));
       expect(ServerAction.serverActions,
-          [ServerAction.backup, ServerAction.mailTest]);
+          [ServerAction.backup, ServerAction.mailTest, ServerAction.phpUpdate]);
       expect(ServerAction.logActions.length, 4);
     });
   });

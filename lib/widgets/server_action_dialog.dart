@@ -70,6 +70,7 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
         'releases' => Icons.list_alt,
         'rollback' => Icons.history,
         'remove' => Icons.delete_outline,
+        'phpUpdate' => Icons.system_update_alt,
         _ => Icons.article_outlined,
       };
 
@@ -130,9 +131,13 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
         _ => null,
       },
       title: Text(switch (stage) {
-        _Stage.confirm =>
-          action.dryRun ? 'Dry run: ${widget.siteName}?' : action.confirmation,
-        _Stage.dryRun => 'Remove ${widget.siteName}?',
+        _Stage.confirm => !action.dryRun
+            ? action.confirmation
+            : isRemove
+                ? 'Dry run: ${widget.siteName}?'
+                : '${action.label}: dry run',
+        _Stage.dryRun =>
+          isRemove ? 'Remove ${widget.siteName}?' : '${action.label}?',
         _Stage.running => '${action.label} …',
         _Stage.done => '${action.label} finished',
         _Stage.failed => '${action.label} failed',
@@ -166,11 +171,11 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
             ] else ...[
               if (stage == _Stage.running) const LinearProgressIndicator(),
               if (stage == _Stage.dryRun)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    'Nothing was changed. Check the plan above, then type the site name.',
-                  ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(isRemove
+                      ? 'Nothing was changed. Check the plan above, then type the site name.'
+                      : 'Nothing was changed. ${action.confirmation}'),
                 ),
               if (stage == _Stage.done || stage == _Stage.failed)
                 Padding(
@@ -202,7 +207,7 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
                     label: Text(showRaw ? 'Summary' : 'Show full output'),
                   ),
                 ),
-              if (stage == _Stage.dryRun) ...[
+              if (stage == _Stage.dryRun && isRemove) ...[
                 CheckboxListTile(
                   value: dropDb,
                   onChanged: (value) =>
@@ -236,8 +241,10 @@ class _ServerActionDialogState extends State<ServerActionDialog> {
             ),
             FilledButton.icon(
               onPressed: () => _run(confirmed: true, clear: true),
-              icon: const Icon(Icons.delete_outline),
-              label: Text(dropDb ? 'Remove and drop DB' : 'Remove site'),
+              icon: Icon(isRemove ? Icons.delete_outline : icon),
+              label: Text(isRemove
+                  ? (dropDb ? 'Remove and drop DB' : 'Remove site')
+                  : action.label),
             ),
           ],
         _Stage.running => const [],

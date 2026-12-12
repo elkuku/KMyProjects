@@ -39,6 +39,9 @@ class ServerStatusPanel extends StatelessWidget {
   /// The main window's PHP / apt security-update lines, in the Updates card.
   final Widget? updateDetails;
 
+  /// Called after a server action finished with exit 0, e.g. to check the versions again.
+  final void Function(ServerAction action)? onActionDone;
+
   const ServerStatusPanel({
     super.key,
     required this.server,
@@ -49,6 +52,7 @@ class ServerStatusPanel extends StatelessWidget {
     this.onNewSite,
     this.onVmStarted,
     this.updateDetails,
+    this.onActionDone,
   });
 
   Future<bool> _runAction(BuildContext context, ServerAction action) async {
@@ -61,6 +65,7 @@ class ServerStatusPanel extends StatelessWidget {
     );
     // Reading a log does not change the report; don't run a second health check for it.
     if (done && action.risk != ServerActionRisk.read) onReload();
+    if (done) onActionDone?.call(action);
     return done;
   }
 
@@ -613,6 +618,7 @@ IconData _icon(ServerAction action) => switch (action.id) {
       'releases' => Icons.list_alt,
       'rollback' => Icons.history,
       'remove' => Icons.delete_outline,
+      'phpUpdate' => Icons.system_update_alt,
       _ => Icons.article_outlined,
     };
 

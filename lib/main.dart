@@ -1590,6 +1590,12 @@ class _MyHomePageState extends State<MyHomePage> {
         onVmStarted: () => _reloadActiveData(refresh: true),
         updateDetails: ServerVersionDetails(
             report: versionReport, checking: versionChecking),
+        // The version card lists the PHP candidates: check again once they are installed.
+        onActionDone: (action) {
+          if (action.id == ServerAction.phpUpdate.id) {
+            _runVersionCheck(serverSwitch: true);
+          }
+        },
       );
 
   /// Sites that no local project matches (by `project_id` only) on the selected KMyServer,
