@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:url_launcher/link.dart';
 import 'package:url_launcher/url_launcher.dart' show launchUrl;
 
@@ -503,7 +504,9 @@ List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
         tooltip: [
           '${health.critical24h} CRITICAL errors in the last 24 h',
           if (health.lastCritical != null) 'Last: ${health.lastCritical}',
+          'Click for the full message',
         ].join('\n'),
+        onTap: () => showCriticalDialog(context, health),
         background: error.$1,
         foreground: error.$2,
         dense: compact,
@@ -511,6 +514,43 @@ List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
       ),
   ];
 }
+
+/// The last CRITICAL error of [health] in full, selectable and copyable: the badge's
+/// tooltip only shows on hover and can't be copied.
+Future<void> showCriticalDialog(BuildContext context, SiteHealth health) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) {
+        final last = health.lastCritical;
+        return AlertDialog(
+          title: Text('${health.domain}: ${health.critical24h} CRITICAL '
+              '${health.critical24h == 1 ? 'error' : 'errors'} in 24 h'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                last == null
+                    ? 'The server reported no message. Open the site\'s app or PHP log for details.'
+                    : 'Last:\n$last',
+                style: const TextStyle(fontFamily: 'monospace'),
+              ),
+            ),
+          ),
+          actions: [
+            if (last != null)
+              TextButton.icon(
+                icon: const Icon(Icons.copy, size: 18),
+                label: const Text('Copy'),
+                onPressed: () => Clipboard.setData(ClipboardData(text: last)),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
 
 /// What the selected KMyServer reports about a site: HTTP, last deploy and recent CRITICALs.
 /// The site's own /system/info/ stays in [_Versions]; this is the server-side view of it.
@@ -1774,6 +1814,9 @@ class InfoBadge extends StatelessWidget {
   /// there is no more specific one, so the icon still has an accessible label.
   final bool iconOnly;
 
+  /// Makes the badge clickable, e.g. to show what the tooltip can only hint at.
+  final VoidCallback? onTap;
+
   const InfoBadge({
     super.key,
     required this.icon,
@@ -1783,11 +1826,18 @@ class InfoBadge extends StatelessWidget {
     this.tooltip,
     this.dense = false,
     this.iconOnly = false,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final badge = _badge(context);
+    final plain = _badge(context);
+    final badge = onTap == null
+        ? plain
+        : MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(onTap: onTap, child: plain),
+          );
     final message = iconOnly ? (tooltip ?? text) : tooltip;
     return message == null ? badge : Tooltip(message: message, child: badge);
   }

@@ -150,4 +150,38 @@ void main() {
     }
     expect(tester.getSize(find.byType(Card)).height, lessThan(90));
   });
+
+  testWidgets('the CRITICAL badge opens the full message', (tester) async {
+    const message = 'Uncaught PHP Exception Doctrine\\DBAL\\Exception\\'
+        'TableNotFoundException: "relation \\"user\\" does not exist" at Driver.php line 51';
+    const health = SiteHealth(
+      name: 'shop',
+      domain: 'shop.example.com',
+      http: 500,
+      certificateDays: null,
+      issuer: '',
+      release: '',
+      revision: '',
+      deploy: DeployHealth(state: 'ok', when: ''),
+      critical24h: 3,
+      lastCritical: message,
+      problems: [],
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: ServerSiteStatus(health: health)),
+    ));
+
+    await tester.tap(find.text('3 CRITICAL'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('shop.example.com: 3 CRITICAL errors in 24 h'),
+        findsOneWidget);
+    expect(find.text('Last:\n$message'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Copy'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 }
