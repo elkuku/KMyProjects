@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../screens/changes_screen.dart' show monoTextStyle;
 import '../support/plural.dart';
 import '../support/version_check.dart';
+import 'collapsible_status.dart';
 
 /// The projects' half of the read-only version/security check, on top of the project
 /// list: advisories and outdated assets/recipes over all projects. Each project's details
@@ -143,22 +144,25 @@ class ServerVersionDetails extends StatelessWidget {
                 value: server.phpFpm,
                 info: server.phpTooltip),
           const SizedBox(height: 6),
-          _StatusLine(
+          CollapsibleStatus(
             ok: server.urgentUpdates == 0,
             label: server.urgentUpdates == 0
                 ? 'No security updates in '
                     '${countLabel(server.pendingUpdates, 'apt candidate')}'
                 : 'URGENT: '
-                    '${countLabel(server.urgentUpdates, 'security update')}',
+                    '${countLabel(server.urgentUpdates, 'security update')}'
+                    ' of ${countLabel(server.pendingUpdates, 'apt candidate')}',
+            children: [
+              for (final update in server.updates)
+                _PackageRow(
+                  name: update.name,
+                  versions: update.version.isEmpty
+                      ? update.origin
+                      : '${update.version}  ${update.origin}',
+                  warning: update.security,
+                ),
+            ],
           ),
-          for (final update in server.updates)
-            _PackageRow(
-              name: update.name,
-              versions: update.version.isEmpty
-                  ? update.origin
-                  : '${update.version}  ${update.origin}',
-              warning: update.security,
-            ),
         ],
       ],
     );
@@ -212,34 +216,6 @@ class _Summary extends StatelessWidget {
   }
 }
 
-class _StatusLine extends StatelessWidget {
-  final bool ok;
-  final String label;
-
-  const _StatusLine({required this.ok, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Icon(ok ? Icons.check_circle_outline : Icons.warning_amber,
-              size: 16, color: ok ? null : colors.error),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(label,
-                style: TextStyle(
-                    color: ok ? null : colors.error,
-                    fontWeight: ok ? null : FontWeight.w600)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Row extends StatelessWidget {
   final String label;
   final String value;
@@ -268,8 +244,7 @@ class _Row extends StatelessWidget {
                 // dark theme) and only changes the font.
                 child: Tooltip(
                   richMessage: TextSpan(
-                      text: info,
-                      style: monoTextStyle.copyWith(fontSize: 12)),
+                      text: info, style: monoTextStyle.copyWith(fontSize: 12)),
                   waitDuration: const Duration(milliseconds: 200),
                   child: Icon(Icons.info_outline,
                       size: 16,

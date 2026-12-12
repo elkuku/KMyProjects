@@ -8,13 +8,13 @@ import '../support/server.dart';
 import '../support/server_actions.dart';
 import '../support/server_api.dart';
 import '../support/server_health.dart';
+import '../widgets/collapsible_status.dart';
 import '../widgets/security_dialog.dart';
 import '../widgets/server_action_dialog.dart';
 import '../widgets/vm_start_dialog.dart';
 import 'changes_screen.dart' show monoTextStyle;
 
 typedef RunServerAction = Future<bool> Function(ServerAction action);
-typedef NewSiteFromServer = Future<void> Function();
 
 /// One server: a read-only report plus, on a KMyServer, the allowlisted actions in
 /// [ServerAction]. A Plesk server receives an empty [actions] list.
@@ -30,14 +30,15 @@ class ServerStatusPanel extends StatelessWidget {
   /// Plesk has a read-only report only; callers pass an empty list for it.
   final List<ServerAction> actions;
 
-  /// The existing new-site wizard, linked here so site creation stays in one place.
-  final NewSiteFromServer? onNewSite;
-
   /// Called after a local VM starts successfully; falls back to [onReload].
   final Future<void> Function()? onVmStarted;
 
   /// The main window's PHP / apt security-update lines, in the Updates card.
   final Widget? updateDetails;
+
+  /// Whether the version check lists PHP updates: only then the Updates card offers
+  /// [ServerAction.phpUpdate].
+  final bool phpUpdateAvailable;
 
   /// Called after a server action finished with exit 0, e.g. to check the versions again.
   final void Function(ServerAction action)? onActionDone;
@@ -49,10 +50,10 @@ class ServerStatusPanel extends StatelessWidget {
     required this.onReload,
     required this.run,
     this.actions = ServerAction.serverActions,
-    this.onNewSite,
     this.onVmStarted,
     this.updateDetails,
     this.onActionDone,
+    this.phpUpdateAvailable = false,
   });
 
   Future<bool> _runAction(BuildContext context, ServerAction action) async {
@@ -132,8 +133,8 @@ class ServerStatusPanel extends StatelessWidget {
               report: snapshot.data!,
               onAction: (action) => _runAction(context, action),
               actions: actions,
-              onNewSite: onNewSite,
               updateDetails: updateDetails,
+              phpUpdateAvailable: phpUpdateAvailable,
             );
           },
         ),
@@ -235,16 +236,16 @@ class _ServerStatusLoader extends StatefulWidget {
   final FetchServerHealth fetch;
   final RunFunction run;
   final List<ServerAction> actions;
-  final NewSiteFromServer? onNewSite;
   final Future<void> Function()? onVmStarted;
+  final bool phpUpdateAvailable;
 
   const _ServerStatusLoader({
     required this.server,
     required this.fetch,
     required this.run,
     this.actions = ServerAction.serverActions,
-    this.onNewSite,
     this.onVmStarted,
+    this.phpUpdateAvailable = false,
   });
 
   @override
@@ -279,8 +280,8 @@ class _ServerStatusLoaderState extends State<_ServerStatusLoader> {
         onReload: _reload,
         run: widget.run,
         actions: widget.actions,
-        onNewSite: widget.onNewSite,
         onVmStarted: widget.onVmStarted,
+        phpUpdateAvailable: widget.phpUpdateAvailable,
       );
 }
 
@@ -290,8 +291,10 @@ class ServerStatusScreen extends StatelessWidget {
   final FetchServerHealth fetch;
   final RunFunction run;
   final List<ServerAction> actions;
-  final NewSiteFromServer? onNewSite;
   final Future<void> Function()? onVmStarted;
+
+  /// See [ServerStatusPanel.phpUpdateAvailable].
+  final bool phpUpdateAvailable;
 
   const ServerStatusScreen({
     super.key,
@@ -299,8 +302,8 @@ class ServerStatusScreen extends StatelessWidget {
     required this.fetch,
     required this.run,
     this.actions = ServerAction.serverActions,
-    this.onNewSite,
     this.onVmStarted,
+    this.phpUpdateAvailable = false,
   });
 
   @override
@@ -318,8 +321,8 @@ class ServerStatusScreen extends StatelessWidget {
           fetch: fetch,
           run: run,
           actions: actions,
-          onNewSite: onNewSite,
           onVmStarted: onVmStarted,
+          phpUpdateAvailable: phpUpdateAvailable,
         ),
       ),
     );
@@ -330,16 +333,18 @@ class ServerStatusReport extends StatelessWidget {
   final ServerHealth report;
   final RunServerAction onAction;
   final List<ServerAction> actions;
-  final NewSiteFromServer? onNewSite;
 
   const ServerStatusReport({
     super.key,
     required this.report,
     required this.onAction,
     this.actions = ServerAction.serverActions,
-    this.onNewSite,
     this.updateDetails,
+    this.phpUpdateAvailable = false,
   });
+
+  /// See [ServerStatusPanel.phpUpdateAvailable].
+  final bool phpUpdateAvailable;
 
   /// Below the OS update lines in the Updates card (the main window's PHP and apt
   /// security updates).
@@ -378,16 +383,16 @@ class ServerStatusReport extends StatelessWidget {
               if (warnings.isEmpty)
                 const _StatusLine(
                     ok: true, label: 'Everything looks OK', value: ''),
-              for (final warning in warnings)
-                _StatusLine(ok: false, label: warning, value: ''),
-              if (actions.isNotEmpty || onNewSite != null) ...[
-                const SizedBox(height: 6),
-                _Actions(
-                  actions: actions,
-                  onAction: onAction,
-                  onNewSite: onNewSite,
+              if (warnings.isNotEmpty)
+                CollapsibleStatus(
+                  ok: false,
+                  label: countLabel(warnings.length, 'problem'),
+                  detail: warnings.join(' · '),
+                  children: [
+                    for (final warning in warnings)
+                      _StatusLine(ok: false, label: warning, value: ''),
+                  ],
                 ),
-              ],
             ],
           ),
           if (report.isPlesk)
@@ -476,6 +481,11 @@ class ServerStatusReport extends StatelessWidget {
   Widget _updates() => _Section(
         title: 'Updates',
         children: [
+          if (phpUpdateAvailable && actions.contains(ServerAction.phpUpdate))
+            _ActionButton(
+                action: ServerAction.phpUpdate,
+                onAction: onAction,
+                highlight: true),
           _Row(label: 'OS updates', value: '${report.updates.pending} pending'),
           if (report.updates.lastUnattended.isNotEmpty)
             _Row(
@@ -506,6 +516,8 @@ class ServerStatusReport extends StatelessWidget {
   Widget _backup() => _Section(
         title: 'Backup',
         children: [
+          if (actions.contains(ServerAction.backup))
+            _ActionButton(action: ServerAction.backup, onAction: onAction),
           _StatusLine(
             ok: report.backup.ok,
             label: report.backup.lastOk.isEmpty
@@ -520,6 +532,8 @@ class ServerStatusReport extends StatelessWidget {
   Widget _mail() => _Section(
         title: 'Mail',
         children: [
+          if (actions.contains(ServerAction.mailTest))
+            _ActionButton(action: ServerAction.mailTest, onAction: onAction),
           _StatusLine(
             ok: report.mail.configured && report.mail.ok,
             label: report.mail.configured
@@ -549,11 +563,21 @@ class ServerStatusReport extends StatelessWidget {
               generatedAt: generated,
             ),
           ),
-          for (final login in attacks.newIpLogins)
-            _StatusLine(
+          if (attacks.newIpLogins.isNotEmpty)
+            CollapsibleStatus(
               ok: false,
-              label: 'SSH login from new IP ${login.ip}',
-              value: '(${login.user}, ${login.last.replaceAll('T', ' ')} UTC)',
+              label: 'SSH logins from '
+                  '${countLabel(attacks.newIpLogins.length, 'new IP')}',
+              detail: attacks.newIpLogins.map((login) => login.ip).join(', '),
+              children: [
+                for (final login in attacks.newIpLogins)
+                  _StatusLine(
+                    ok: false,
+                    label: 'SSH login from new IP ${login.ip}',
+                    value:
+                        '(${login.user}, ${login.last.replaceAll('T', ' ')} UTC)',
+                  ),
+              ],
             ),
         ],
         _Row(
@@ -622,41 +646,45 @@ IconData _icon(ServerAction action) => switch (action.id) {
       _ => Icons.article_outlined,
     };
 
-class _Actions extends StatelessWidget {
-  final List<ServerAction> actions;
+/// One allowlisted action as a button, the first item of the card it belongs to. [highlight]
+/// draws it filled in orange, for something that waits to be done (pending PHP updates).
+class _ActionButton extends StatelessWidget {
+  final ServerAction action;
   final RunServerAction onAction;
-  final NewSiteFromServer? onNewSite;
+  final bool highlight;
 
-  const _Actions({
-    required this.actions,
+  const _ActionButton({
+    required this.action,
     required this.onAction,
-    this.onNewSite,
+    this.highlight = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-
-    return Wrap(
-      spacing: 6,
-      runSpacing: 2,
-      children: [
-        for (final action in actions)
-          OutlinedButton.icon(
-            onPressed: () => onAction(action),
-            icon: Icon(_icon(action), size: 17),
-            label: Text(action.label),
-            style: action.risk == ServerActionRisk.destructive
-                ? OutlinedButton.styleFrom(foregroundColor: colors.error)
-                : null,
-          ),
-        if (onNewSite != null)
-          OutlinedButton.icon(
-            onPressed: () => onNewSite!(),
-            icon: const Icon(Icons.add, size: 17),
-            label: const Text('New site…'),
-          ),
-      ],
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final icon = Icon(_icon(action), size: 17);
+    final label = Text(action.label);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: highlight
+            ? FilledButton.icon(
+                onPressed: () => onAction(action),
+                icon: icon,
+                label: label,
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      dark ? Colors.orange.shade300 : Colors.orange.shade800,
+                  foregroundColor: dark ? Colors.black : Colors.white,
+                ),
+              )
+            : OutlinedButton.icon(
+                onPressed: () => onAction(action),
+                icon: icon,
+                label: label,
+              ),
+      ),
     );
   }
 }

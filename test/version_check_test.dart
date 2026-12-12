@@ -152,6 +152,12 @@ php8.5-fpm  8.5.13-3+debsuryorg13.1+1''');
       expect(server.pleskVersion, contains('18.0.82.5'));
       expect(server.pendingUpdates, 2);
       expect(server.urgentUpdates, 1);
+      expect(server.phpUpdatesAvailable, isTrue); // php85-cli
+      expect(
+          const ServerVersion(host: 'h', updates: [
+            PackageUpdate(name: 'php8.5-fpm', version: '8.5.13-4'),
+          ]).phpUpdatesAvailable,
+          isTrue);
     });
 
     test('passes the SSH port for a KMyServer VM', () async {

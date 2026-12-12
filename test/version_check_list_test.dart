@@ -267,7 +267,7 @@ void main() {
     // updates are in the server panel.
     expect(find.text('URGENT: 1 advisory in 1 project'), findsOneWidget);
     expect(find.text('PHP CLI'), findsNothing);
-    expect(find.text('URGENT: 1 security update'), findsNothing);
+    expect(find.textContaining('URGENT: 1 security update'), findsNothing);
     // The summary counts outdated assets and recipes over all projects.
     expect(find.textContaining('1 outdated asset'), findsOneWidget);
     expect(find.textContaining('1 outdated recipe'), findsOneWidget);
@@ -297,7 +297,13 @@ void main() {
     expect(tooltipContaining('(built: Nov 20 2026) (NTS)'), findsNWidgets(2));
     // The installed builds are only in the tooltip, not rows of their own.
     expect(find.textContaining('8.5.13-3+debsuryorg13.1+1'), findsNothing);
-    expect(find.text('URGENT: 1 security update'), findsOneWidget);
+    // The update list is folded behind its summary line until clicked.
+    final updates = find.textContaining('URGENT: 1 security update of ');
+    expect(updates, findsOneWidget);
+    expect(find.text('php85-cli'), findsNothing);
+    await tester.tap(updates);
+    await tester.pumpAndSettle();
+    expect(find.text('php85-cli'), findsOneWidget);
     // The version check's OS line is not repeated beside the status report.
     expect(find.text('Debian GNU/Linux 13 (trixie)'), findsNothing);
   });

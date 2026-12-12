@@ -1584,12 +1584,10 @@ class _MyHomePageState extends State<MyHomePage> {
         onReload: _reloadHealth,
         run: services.run,
         actions: server.isKMyServer ? ServerAction.serverActions : const [],
-        onNewSite: server.isKMyServer
-            ? () => _addSite(source: AddSiteSource.template, server: server)
-            : null,
         onVmStarted: () => _reloadActiveData(refresh: true),
         updateDetails: ServerVersionDetails(
             report: versionReport, checking: versionChecking),
+        phpUpdateAvailable: versionReport?.server?.phpUpdatesAvailable ?? false,
         // The version card lists the PHP candidates: check again once they are installed.
         onActionDone: (action) {
           if (action.id == ServerAction.phpUpdate.id) {
@@ -1884,7 +1882,10 @@ class _MyHomePageState extends State<MyHomePage> {
               ),
             ),
           IconButton(
-            onPressed: _addSite,
+            // The add-site dialog offers both an existing project and a new site from the
+            // template; the selected KMyServer is preselected for the new one.
+            onPressed: () => _addSite(
+                server: _active?.isKMyServer ?? false ? _active : null),
             tooltip: 'Add site',
             icon: const Icon(Icons.add),
           ),

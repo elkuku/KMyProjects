@@ -186,9 +186,9 @@ Map<String, dynamic> _pleskJson() {
 Future<void> showScreen(WidgetTester tester,
     {required FetchServerHealth fetch,
     RunFunction? run,
-    NewSiteFromServer? onNewSite,
     Server server = vm,
-    List<ServerAction>? actions}) async {
+    List<ServerAction>? actions,
+    bool phpUpdateAvailable = false}) async {
   // The report is a lazy ListView; a tall test window keeps every section mounted.
   tester.view.physicalSize = const Size(1200, 2600);
   tester.view.devicePixelRatio = 1;
@@ -200,7 +200,7 @@ Future<void> showScreen(WidgetTester tester,
       fetch: fetch,
       run: run ?? (_, __, ___, {workingDirectory}) async => 0,
       actions: actions ?? ServerAction.serverActions,
-      onNewSite: onNewSite,
+      phpUpdateAvailable: phpUpdateAvailable,
     ),
   ));
   await tester.pumpAndSettle();
@@ -414,6 +414,13 @@ void main() {
 
       expect(find.text('2057 SSH failures, 1120 web probes, 3 bans'),
           findsOneWidget);
+      // New-IP logins are folded behind a summary line until clicked.
+      final logins = find.textContaining('SSH logins from 1 new IP');
+      expect(logins, findsOneWidget);
+      expect(find.textContaining('192.0.2.99'), findsOneWidget);
+      expect(find.textContaining('(deploy, 2026-11-26'), findsNothing);
+      await tester.tap(logins);
+      await tester.pumpAndSettle();
       expect(
           find.text('SSH login from new IP 192.0.2.99  '
               '(deploy, 2026-11-26 07:15:00 UTC)'),
@@ -469,6 +476,13 @@ void main() {
         fetch: (_) async => ServerHealth.fromJson(_json()),
       );
 
+      // Collapsed: one summary line with a preview, the list opens on a click.
+      final problems = find.textContaining(RegExp(r'^\d+ problems  '));
+      expect(problems, findsOneWidget);
+      expect(find.text('caddy is inactive'), findsNothing);
+      await tester.tap(problems);
+      await tester.pumpAndSettle();
+
       expect(find.text('caddy is inactive'), findsOneWidget);
       expect(find.textContaining('Backup stale since'), findsOneWidget);
       expect(find.text('Last mail failed'), findsOneWidget);
@@ -517,6 +531,7 @@ void main() {
               : 'php8.5-fpm 8.5.13-3 -> 8.5.13-4');
           return 0;
         },
+        phpUpdateAvailable: true,
       );
 
       await tester.tap(find.text('Update PHP'));
@@ -540,16 +555,49 @@ void main() {
       expect(find.text('Update PHP finished'), findsOneWidget);
     });
 
-    testWidgets('links to the existing new-site wizard', (tester) async {
-      var opened = 0;
+    testWidgets(
+        'each action sits in its card; Update PHP only with PHP updates',
+        (tester) async {
       await showScreen(
         tester,
         fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)),
-        onNewSite: () async => opened++,
       );
 
-      await tester.tap(find.text('New site…'));
-      expect(opened, 1);
+      Finder inCard(String title, String button) => find.descendant(
+          of: find.ancestor(of: find.text(title), matching: find.byType(Card)),
+          matching: find.widgetWithText(OutlinedButton, button));
+      expect(inCard('Backup', 'Run backup'), findsOneWidget);
+      expect(inCard('Mail', 'Test mail'), findsOneWidget);
+      // The buttons come first in their cards, above the status lines.
+      expect(tester.getTopLeft(find.text('Run backup')).dy,
+          lessThan(tester.getTopLeft(find.textContaining('Last ok')).dy));
+      expect(
+          tester.getTopLeft(find.text('Test mail')).dy,
+          lessThan(
+              tester.getTopLeft(find.textContaining('Send-only mail')).dy));
+      expect(find.text('Update PHP'), findsNothing);
+      // Site creation lives behind the app bar's +, not in the panel.
+      expect(find.text('New site…'), findsNothing);
+
+      await showScreen(
+        tester,
+        fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)),
+        phpUpdateAvailable: true,
+      );
+      final update = find.descendant(
+          of: find.ancestor(
+              of: find.text('Updates'), matching: find.byType(Card)),
+          matching: find.widgetWithText(FilledButton, 'Update PHP'));
+      expect(update, findsOneWidget);
+      expect(
+          tester
+              .widget<FilledButton>(update)
+              .style
+              ?.backgroundColor
+              ?.resolve({}),
+          Colors.orange.shade800);
+      expect(tester.getTopLeft(update).dy,
+          lessThan(tester.getTopLeft(find.text('OS updates')).dy));
     });
 
     testWidgets('reports an SSH error and can retry', (tester) async {

@@ -96,6 +96,10 @@ class ServerVersion {
 
   int get urgentUpdates => updates.where((update) => update.security).length;
 
+  /// Whether apt lists updates for PHP packages (php8.5-fpm, …), i.e. work for Update PHP.
+  bool get phpUpdatesAvailable =>
+      updates.any((update) => RegExp(r'^php\d').hasMatch(update.name));
+
   /// "8.5.13" from "PHP 8.5.13 (cli) …", for a compact badge.
   String get phpVersion =>
       RegExp(r'(?<=PHP )\d+(?:\.\d+)*').firstMatch(phpCli)?.group(0) ?? phpCli;
