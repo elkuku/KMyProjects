@@ -21,6 +21,7 @@ import 'screens/changes_screen.dart';
 import 'screens/monitoring_screen.dart';
 import 'screens/server_status_screen.dart';
 import 'support/server_health.dart' show ServerHealth, SiteHealth;
+import 'widgets/log_viewer_dialog.dart';
 import 'widgets/env_editor_dialog.dart';
 import 'widgets/deploy_dialog.dart';
 import 'widgets/deploy_to_server_dialog.dart';
@@ -671,8 +672,24 @@ class _MyHomePageState extends State<MyHomePage> {
   /// Every report shown on a project card: one per environment/server match.
   List<SiteServerHealth> _cardHealths(SiteInfo info) => [
         for (final entry in _matchedServers(info))
-          SiteServerHealth(server: entry.key.name, health: entry.value),
+          SiteServerHealth(
+            server: entry.key.name,
+            health: entry.value,
+            openLog: entry.key.isKMyServer
+                ? (levels) => _showLogEntries(entry.key, entry.value, levels)
+                : null,
+          ),
       ];
+
+  /// The site's parsed app log on [server] (`server-log <site> --entries`, read-only).
+  Future<void> _showLogEntries(
+          Server server, SiteHealth health, Set<String>? levels) =>
+      showLogViewerDialog(
+        context,
+        title: '${health.domain} on ${server.name}: log entries',
+        load: () => services.fetchLogEntries(server, health.name),
+        levels: levels,
+      );
 
   /// Runs one allowlisted server action for the given environment.
   Future<void> _runServerAction(
@@ -1259,6 +1276,15 @@ class _MyHomePageState extends State<MyHomePage> {
           label('Roll back', server),
           () => _runServerAction(ServerAction.rollback, server, health),
           place: SiteActionPlace.details,
+        ));
+      }
+      if (server.isKMyServer) {
+        actions.add(SiteRowAction(
+          Icons.manage_search,
+          label('Log entries', server),
+          () => _showLogEntries(server, health, null),
+          place: SiteActionPlace.details,
+          menu: healthServers.length > 1 ? 'Logs on ${server.name}' : 'Logs',
         ));
       }
       for (final log in ServerAction.logActions) {

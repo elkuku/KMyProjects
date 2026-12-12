@@ -520,6 +520,10 @@ class SiteHealth {
   final DeployHealth deploy;
   final int critical24h;
   final String? lastCritical;
+
+  /// The newest CRITICALs of the last 24 h (at most 20), newest first; empty from an
+  /// older server-health, which only sent [lastCritical].
+  final List<CriticalEntry> criticals;
   final List<String> problems;
 
   /// The public stable `owner/repo` project id reported for this site (`project_id`,
@@ -540,6 +544,7 @@ class SiteHealth {
     required this.critical24h,
     required this.lastCritical,
     required this.problems,
+    this.criticals = const [],
     this.projectId,
   });
 
@@ -559,12 +564,30 @@ class SiteHealth {
       deploy: DeployHealth.fromJson(_map(json['deploy'])),
       critical24h: _int(json['critical24h']),
       lastCritical: last.isEmpty ? null : last,
+      criticals: [
+        for (final entry in _list(json['criticals']))
+          if (CriticalEntry.fromJson(_map(entry)) case final e
+              when e.text.isNotEmpty)
+            e,
+      ],
       problems: _strings(json['problems']),
       // `project_id` snake_case from server-health; reject empty/invalid ids.
       projectId: Site.normalizeProjectId(_string(json['project_id'])) ??
           Site.normalizeProjectId(_string(json['projectId'])),
     );
   }
+}
+
+/// One CRITICAL log entry: [time] is `YYYY-MM-DDTHH:MM:SS`, [text] the whole entry in
+/// Monolog's plain line shape (`[datetime] channel.CRITICAL: message (Exception at file:line)`).
+class CriticalEntry {
+  final String time;
+  final String text;
+
+  const CriticalEntry({required this.time, required this.text});
+
+  factory CriticalEntry.fromJson(Map<String, dynamic> json) =>
+      CriticalEntry(time: _string(json['time']), text: _string(json['text']));
 }
 
 class DeployHealth {

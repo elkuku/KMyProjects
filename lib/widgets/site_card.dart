@@ -8,7 +8,7 @@ import '../support/local_server.dart';
 import '../support/local_versions.dart';
 import '../support/plural.dart';
 import '../support/repo_status.dart';
-import '../support/server_health.dart' show SiteHealth;
+import '../support/server_health.dart' show CriticalEntry, SiteHealth;
 import '../support/site.dart' show Site;
 import '../support/site_info.dart';
 import '../support/version_check.dart'
@@ -28,7 +28,12 @@ class SiteServerHealth {
   final String server;
   final SiteHealth health;
 
-  const SiteServerHealth({required this.server, required this.health});
+  /// Opens the site's parsed log on this server, showing [levels] (null: all); null when
+  /// the server can't provide one (e.g. Plesk).
+  final void Function(Set<String>? levels)? openLog;
+
+  const SiteServerHealth(
+      {required this.server, required this.health, this.openLog});
 }
 
 /// One project row: name, server badges and the common buttons. Versions and
@@ -301,7 +306,8 @@ class _SiteCardState extends State<SiteCard> {
           ),
         ));
       }
-      badges.addAll(serverStatusBadges(context, health.health, compact: true));
+      badges.addAll(serverStatusBadges(context, health.health,
+          compact: true, openLog: health.openLog));
     }
     if (widget.site.versionChecking) {
       badges.add(const Tooltip(
@@ -334,7 +340,8 @@ class _SiteCardState extends State<SiteCard> {
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
-          ServerSiteStatus(health: entry.health, compact: iconOnly),
+          ServerSiteStatus(
+              health: entry.health, compact: iconOnly, openLog: entry.openLog),
         ],
       ],
     );
@@ -453,7 +460,7 @@ class _SiteCardState extends State<SiteCard> {
 /// The badges a server report contributes. Shared by the expanded status block and
 /// the collapsed header, where they join the version icons on one line.
 List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
-    {required bool compact}) {
+    {required bool compact, void Function(Set<String>? levels)? openLog}) {
   final colors = Theme.of(context).colorScheme;
   final error = (colors.errorContainer, colors.onErrorContainer);
   final warning = _warningColors(context);
@@ -504,9 +511,13 @@ List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
         tooltip: [
           '${health.critical24h} CRITICAL errors in the last 24 h',
           if (health.lastCritical != null) 'Last: ${health.lastCritical}',
-          'Click for the full message',
+          openLog == null
+              ? 'Click for the full messages'
+              : 'Click for the log entries',
         ].join('\n'),
-        onTap: () => showCriticalDialog(context, health),
+        onTap: openLog == null
+            ? () => showCriticalDialog(context, health)
+            : () => openLog(const {'EMERGENCY', 'ALERT', 'CRITICAL'}),
         background: error.$1,
         foreground: error.$2,
         dense: compact,
@@ -515,33 +526,60 @@ List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
   ];
 }
 
-/// The last CRITICAL error of [health] in full, selectable and copyable: the badge's
-/// tooltip only shows on hover and can't be copied.
+/// The CRITICAL errors of [health] in full, newest first, selectable and copyable: the
+/// badge's tooltip only shows the last one on hover and can't be copied. An older
+/// server-health only sends the last message, which then is the whole list.
 Future<void> showCriticalDialog(BuildContext context, SiteHealth health) =>
     showDialog<void>(
       context: context,
       builder: (context) {
         final last = health.lastCritical;
+        final entries = health.criticals.isNotEmpty
+            ? health.criticals
+            : [if (last != null) CriticalEntry(time: '', text: last)];
+        final theme = Theme.of(context);
+        final count = health.critical24h;
         return AlertDialog(
-          title: Text('${health.domain}: ${health.critical24h} CRITICAL '
-              '${health.critical24h == 1 ? 'error' : 'errors'} in 24 h'),
+          title: Text('${health.domain}: $count CRITICAL '
+              '${count == 1 ? 'error' : 'errors'} in 24 h'),
           content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: 820),
             child: SingleChildScrollView(
-              child: SelectableText(
-                last == null
-                    ? 'The server reported no message. Open the site\'s app or PHP log for details.'
-                    : 'Last:\n$last',
-                style: const TextStyle(fontFamily: 'monospace'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (entries.isEmpty)
+                    const Text('The server reported no message. '
+                        "Open the site's app or PHP log for details."),
+                  if (entries.length < count)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                          'The newest ${entries.length} of $count, newest first.',
+                          style: theme.textTheme.bodySmall),
+                    ),
+                  for (final (i, entry) in entries.indexed) ...[
+                    if (i > 0) const Divider(height: 20),
+                    if (entry.time.isNotEmpty)
+                      Text(entry.time.replaceFirst('T', ' '),
+                          style: theme.textTheme.labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w600)),
+                    SelectableText(entry.text,
+                        style: const TextStyle(
+                            fontFamily: 'monospace', fontSize: 12.5)),
+                  ],
+                ],
               ),
             ),
           ),
           actions: [
-            if (last != null)
+            if (entries.isNotEmpty)
               TextButton.icon(
                 icon: const Icon(Icons.copy, size: 18),
-                label: const Text('Copy'),
-                onPressed: () => Clipboard.setData(ClipboardData(text: last)),
+                label: Text(entries.length == 1 ? 'Copy' : 'Copy all'),
+                onPressed: () => Clipboard.setData(
+                    ClipboardData(text: entries.map((e) => e.text).join('\n'))),
               ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
@@ -560,14 +598,18 @@ class ServerSiteStatus extends StatelessWidget {
   /// Less padding, for the row layout.
   final bool compact;
 
+  /// Opens the site's parsed log; see [SiteServerHealth.openLog].
+  final void Function(Set<String>? levels)? openLog;
+
   const ServerSiteStatus(
-      {super.key, required this.health, this.compact = false});
+      {super.key, required this.health, this.compact = false, this.openLog});
 
   @override
   Widget build(BuildContext context) => Wrap(
         spacing: compact ? 4 : 6,
         runSpacing: compact ? 4 : 6,
-        children: serverStatusBadges(context, health, compact: compact),
+        children: serverStatusBadges(context, health,
+            compact: compact, openLog: openLog),
       );
 }
 

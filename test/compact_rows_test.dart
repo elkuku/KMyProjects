@@ -177,11 +177,73 @@ void main() {
 
     expect(find.text('shop.example.com: 3 CRITICAL errors in 24 h'),
         findsOneWidget);
-    expect(find.text('Last:\n$message'), findsOneWidget);
+    expect(find.text(message), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Copy'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(TextButton, 'Close'));
     await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('the CRITICAL dialog lists every reported error', (tester) async {
+    const health = SiteHealth(
+      name: 'shop',
+      domain: 'shop.example.com',
+      http: 200,
+      certificateDays: null,
+      issuer: '',
+      release: '',
+      revision: '',
+      deploy: DeployHealth(state: 'ok', when: ''),
+      critical24h: 25,
+      lastCritical: 'second',
+      criticals: [
+        CriticalEntry(time: '2026-12-12T10:00:01', text: 'second'),
+        CriticalEntry(time: '2026-12-12T09:00:00', text: 'first'),
+      ],
+      problems: [],
+    );
+
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: ServerSiteStatus(health: health)),
+    ));
+    await tester.tap(find.text('25 CRITICAL'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('The newest 2 of 25, newest first.'), findsOneWidget);
+    expect(find.text('2026-12-12 10:00:01'), findsOneWidget);
+    expect(find.text('second'), findsOneWidget);
+    expect(find.text('first'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Copy all'), findsOneWidget);
+  });
+
+  testWidgets('with a log the CRITICAL badge opens it at CRITICAL',
+      (tester) async {
+    Set<String>? opened;
+    const health = SiteHealth(
+      name: 'shop',
+      domain: 'shop.example.com',
+      http: 200,
+      certificateDays: null,
+      issuer: '',
+      release: '',
+      revision: '',
+      deploy: DeployHealth(state: 'ok', when: ''),
+      critical24h: 2,
+      lastCritical: 'boom',
+      problems: [],
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ServerSiteStatus(
+            health: health, openLog: (levels) => opened = levels),
+      ),
+    ));
+    await tester.tap(find.text('2 CRITICAL'));
+    await tester.pumpAndSettle();
+
+    expect(opened, {'EMERGENCY', 'ALERT', 'CRITICAL'});
     expect(find.byType(AlertDialog), findsNothing);
   });
 }

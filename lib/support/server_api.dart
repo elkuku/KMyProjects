@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'deployer.dart';
+import 'log_entries.dart';
 import 'server.dart';
 import 'server_health.dart';
 import 'server_metrics.dart';
@@ -12,6 +13,10 @@ typedef FetchServerHealth = Future<ServerHealth> Function(Server server);
 /// Reads a KMyServer's monitoring history over SSH (`server-metrics --json <range>`).
 typedef FetchServerMetrics = Future<ServerMetrics> Function(
     Server server, MetricsRange range);
+
+/// Reads one site's parsed app log over SSH (`server-log <site> --entries`).
+typedef FetchLogEntries = Future<LogEntries> Function(
+    Server server, String site);
 
 class ServerApi {
   final RunFunction run;
@@ -80,6 +85,34 @@ class ServerApi {
     }
 
     return ServerMetrics.fromJson(_json(output));
+  }
+
+  /// Runs the installed, read-only `server-log <site> --entries` as root on [server]. The site
+  /// name is checked here and again by the script, which only reads that site's logs.
+  Future<LogEntries> logEntries(Server server, String site) async {
+    if (!server.isKMyServer) {
+      throw ArgumentError.value(server.name, 'server', 'No SSH host is set');
+    }
+    if (!RegExp(r'^[a-z][a-z0-9-]*$').hasMatch(site)) {
+      throw ArgumentError.value(site, 'site', 'Not a site name');
+    }
+
+    final output = <String>[];
+    final exitCode = await run(
+      'ssh',
+      server.sshArgs('root', [
+        '/usr/local/sbin/server-log',
+        site,
+        '--entries',
+      ]),
+      output.add,
+    );
+    if (exitCode != 0) {
+      throw Exception(
+          'server-log failed (exit $exitCode)\n${output.join('\n')}');
+    }
+
+    return LogEntries.fromJson(_json(output));
   }
 
   /// Runs the fixed, read-only Plesk script with the server's SSH target as its only argument.

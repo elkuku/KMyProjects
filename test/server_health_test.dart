@@ -74,6 +74,15 @@ Map<String, dynamic> _report({bool healthy = false}) => {
           },
           'critical24h': healthy ? 0 : 2,
           'lastCritical': healthy ? null : 'Database connection failed',
+          if (!healthy)
+            'criticals': [
+              {
+                'time': '2026-11-26T08:50:12',
+                'text': 'Database connection failed'
+              },
+              {'time': '2026-11-26T08:47:03', 'text': 'Cache warmup failed'},
+              {'time': '', 'text': ''},
+            ],
           'problems': healthy ? [] : ['http 000', 'last deploy failed'],
         },
       ],
@@ -109,6 +118,9 @@ void main() {
       expect(health.sites.single.deploy.failed, isTrue);
       expect(health.sites.single.certificateDays, isNull);
       expect(health.sites.single.lastCritical, 'Database connection failed');
+      expect(health.sites.single.criticals.map((e) => e.text),
+          ['Database connection failed', 'Cache warmup failed']);
+      expect(health.sites.single.criticals.first.time, '2026-11-26T08:50:12');
     });
 
     test('reads fail2ban details, and older reports without them', () {
