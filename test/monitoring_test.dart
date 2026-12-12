@@ -265,6 +265,37 @@ void main() {
       expect(find.text('Traffic per day'), findsOneWidget);
     });
 
+    testWidgets('reloads every minute only while visible', (tester) async {
+      final calls = await showMonitoring(tester);
+      expect(find.textContaining('refreshes every minute'), findsOneWidget);
+
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(calls, ['Test VM 24h', 'Test VM 24h']);
+
+      // A hidden or minimized window skips the reload ...
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(2));
+
+      // ... and reloads at once when it is shown again.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(3));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(3));
+
+      // Another view removes the panel, and its timer with it.
+      await showView(tester, MainView.projects);
+      expect(find.text('Monitoring · Test VM'), findsNothing);
+      await tester.pump(const Duration(minutes: 3));
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(3));
+    });
+
     testWidgets('a missing tool explains how to install it', (tester) async {
       await showMonitoring(tester,
           fetch: (_, __) => Future.error(Exception(

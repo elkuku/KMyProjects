@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
@@ -11,7 +13,16 @@ class MonitoringPanel extends StatefulWidget {
   final Server server;
   final FetchServerMetrics fetch;
 
-  const MonitoringPanel({super.key, required this.server, required this.fetch});
+  /// How often the data reloads on its own while the panel is on screen. The panel only exists
+  /// while the Monitoring view is selected, and a hidden or minimized window skips the reload.
+  final Duration refreshInterval;
+
+  const MonitoringPanel({
+    super.key,
+    required this.server,
+    required this.fetch,
+    this.refreshInterval = const Duration(minutes: 1),
+  });
 
   /// From this width on the cards stand in two columns.
   static const twoColumnWidth = 760.0;
@@ -23,11 +34,50 @@ class MonitoringPanel extends StatefulWidget {
 class _MonitoringPanelState extends State<MonitoringPanel> {
   MetricsRange range = MetricsRange.day;
   late Future<ServerMetrics> metrics;
+  Timer? _timer;
+  AppLifecycleListener? _lifecycle;
+  bool _busy = false;
+  bool _missedTick = false;
 
   @override
   void initState() {
     super.initState();
-    metrics = widget.fetch(widget.server, range);
+    metrics = _fetch();
+    _timer = Timer.periodic(widget.refreshInterval, (_) => _autoRefresh());
+    // Back on screen after being hidden: reload at once if a tick was skipped meanwhile.
+    _lifecycle = AppLifecycleListener(onShow: () {
+      if (_missedTick) _autoRefresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  /// The window counts as visible while focused (resumed) or merely unfocused (inactive).
+  bool get _windowVisible {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null ||
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+  }
+
+  void _autoRefresh() {
+    if (!mounted || _busy) return;
+    if (!_windowVisible) {
+      _missedTick = true;
+      return;
+    }
+    _load();
+  }
+
+  Future<ServerMetrics> _fetch() {
+    _busy = true;
+    _missedTick = false;
+    return widget.fetch(widget.server, range).whenComplete(() => _busy = false);
   }
 
   @override
@@ -37,7 +87,7 @@ class _MonitoringPanelState extends State<MonitoringPanel> {
   }
 
   void _load() {
-    final next = widget.fetch(widget.server, range);
+    final next = _fetch();
     setState(() {
       metrics = next;
     });
@@ -75,8 +125,10 @@ class _MonitoringPanelState extends State<MonitoringPanel> {
                                 style: theme.textTheme.titleLarge),
                             Text(
                               data?.generatedAt == null
-                                  ? 'sysstat every 10 min · sites every 5 min'
+                                  ? 'Refreshes every ${_intervalLabel(widget.refreshInterval)}'
+                                      ' · sysstat every 10 min · sites every 5 min'
                                   : 'Updated ${clockTime(data!.generatedAt!)}'
+                                      ' · refreshes every ${_intervalLabel(widget.refreshInterval)}'
                                       ' · sysstat every 10 min · sites every 5 min',
                               style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant),
@@ -137,6 +189,13 @@ class _MonitoringPanelState extends State<MonitoringPanel> {
       ),
     );
   }
+}
+
+/// "minute", "2 min" or "30 s" for the header line.
+String _intervalLabel(Duration d) {
+  if (d == const Duration(minutes: 1)) return 'minute';
+  if (d.inSeconds % 60 == 0) return '${d.inMinutes} min';
+  return '${d.inSeconds} s';
 }
 
 class _ErrorCard extends StatelessWidget {
