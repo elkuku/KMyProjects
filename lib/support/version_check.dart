@@ -51,6 +51,14 @@ class ServerVersion {
   final String plesk;
   final String phpCli;
   final String phpFpm;
+
+  /// The full `php -v` output (version, build date, engine, OPcache); empty from an older
+  /// version-check.
+  final String phpDetails;
+
+  /// The installed PHP core packages with their exact build, e.g. php8.5-fpm
+  /// 8.5.13-3+debsuryorg13.1+1; empty from an older version-check.
+  final List<PackageUpdate> phpPackages;
   final List<PackageUpdate> updates;
 
   const ServerVersion({
@@ -59,6 +67,8 @@ class ServerVersion {
     this.plesk = '',
     this.phpCli = '',
     this.phpFpm = '',
+    this.phpDetails = '',
+    this.phpPackages = const [],
     this.updates = const [],
   });
 
@@ -70,6 +80,11 @@ class ServerVersion {
       plesk: _string(json['plesk']),
       phpCli: _string(php['cli']),
       phpFpm: _string(php['fpm']),
+      phpDetails: _string(php['details']),
+      phpPackages: [
+        for (final value in _list(php['packages']))
+          PackageUpdate.fromJson(_map(value)),
+      ],
       updates: [
         for (final value in _list(json['updates']?['candidates']))
           PackageUpdate.fromJson(_map(value)),
@@ -84,6 +99,27 @@ class ServerVersion {
   /// "8.5.13" from "PHP 8.5.13 (cli) …", for a compact badge.
   String get phpVersion =>
       RegExp(r'(?<=PHP )\d+(?:\.\d+)*').firstMatch(phpCli)?.group(0) ?? phpCli;
+
+  /// The tooltip text for the PHP rows: the full `php -v` and the installed package builds,
+  /// one per line like the update candidates ("php8.5-fpm  8.5.13-3+debsuryorg13.1+1"), names
+  /// padded so the builds line up in the monospace tooltip.
+  String get phpTooltip => [
+        if (phpDetails.isNotEmpty)
+          phpDetails.trim()
+        else if (phpCli.isNotEmpty)
+          phpCli,
+        if (phpPackages.isNotEmpty) ...[
+          '',
+          'Installed:',
+          for (final package in phpPackages)
+            '${package.name.padRight(_phpNameWidth)}  ${package.version}',
+        ],
+      ].join('\n');
+
+  int get _phpNameWidth => phpPackages.fold(
+      0,
+      (width, package) =>
+          package.name.length > width ? package.name.length : width);
 
   /// The Plesk version line, without the following OS line.
   String get pleskVersion => plesk.split('\n').first.trim();

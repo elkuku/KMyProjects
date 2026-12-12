@@ -133,9 +133,15 @@ class ServerVersionDetails extends StatelessWidget {
           Text(error, style: TextStyle(color: colors.error)),
         if (server != null) ...[
           if (server.phpVersion.isNotEmpty)
-            _Row(label: 'PHP CLI', value: server.phpVersion),
+            _Row(
+                label: 'PHP CLI',
+                value: server.phpVersion,
+                info: server.phpTooltip),
           if (server.phpFpm.isNotEmpty)
-            _Row(label: 'PHP FPM', value: server.phpFpm),
+            _Row(
+                label: 'PHP FPM',
+                value: server.phpFpm,
+                info: server.phpTooltip),
           const SizedBox(height: 6),
           _StatusLine(
             ok: server.urgentUpdates == 0,
@@ -238,7 +244,10 @@ class _Row extends StatelessWidget {
   final String label;
   final String value;
 
-  const _Row({required this.label, required this.value});
+  /// Shown in a tooltip on an (i) icon after the value; none when empty.
+  final String info;
+
+  const _Row({required this.label, required this.value, this.info = ''});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -251,7 +260,22 @@ class _Row extends StatelessWidget {
               child: Text(label,
                   style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
-            Expanded(child: Text(value, style: monoTextStyle)),
+            Flexible(child: Text(value, style: monoTextStyle)),
+            if (info.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 6, top: 1),
+                // richMessage keeps the tooltip theme's text colour (dark tooltips in the
+                // dark theme) and only changes the font.
+                child: Tooltip(
+                  richMessage: TextSpan(
+                      text: info,
+                      style: monoTextStyle.copyWith(fontSize: 12)),
+                  waitDuration: const Duration(milliseconds: 200),
+                  child: Icon(Icons.info_outline,
+                      size: 16,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ),
           ],
         ),
       );

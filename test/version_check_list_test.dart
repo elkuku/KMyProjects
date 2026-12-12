@@ -81,6 +81,11 @@ VersionReport report() => VersionReport(
         plesk: 'Product version: Plesk Obsidian 18.0.82.5',
         phpCli: 'PHP 8.5.13 (cli)',
         phpFpm: 'php85-fpm',
+        phpDetails: 'PHP 8.5.13 (cli) (built: Nov 20 2026) (NTS)',
+        phpPackages: [
+          PackageUpdate(
+              name: 'php8.5-fpm', version: '8.5.13-3+debsuryorg13.1+1'),
+        ],
         updates: [
           PackageUpdate(
               name: 'php85-cli',
@@ -234,8 +239,9 @@ Future<void> showApp(WidgetTester tester,
   }
 }
 
-Finder tooltipContaining(String text) => find.byWidgetPredicate(
-    (widget) => widget is Tooltip && (widget.message ?? '').contains(text));
+Finder tooltipContaining(String text) => find.byWidgetPredicate((widget) =>
+    widget is Tooltip &&
+    (widget.message ?? widget.richMessage?.toPlainText() ?? '').contains(text));
 
 void main() {
   testWidgets('the check fills the summary above the projects and their rows',
@@ -284,6 +290,13 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('PHP CLI'), findsOneWidget);
+    // The short version in the row, the full one behind the (i) icon of both PHP rows.
+    expect(find.text('8.5.13'), findsWidgets);
+    expect(tooltipContaining('php8.5-fpm  8.5.13-3+debsuryorg13.1+1'),
+        findsNWidgets(2));
+    expect(tooltipContaining('(built: Nov 20 2026) (NTS)'), findsNWidgets(2));
+    // The installed builds are only in the tooltip, not rows of their own.
+    expect(find.textContaining('8.5.13-3+debsuryorg13.1+1'), findsNothing);
     expect(find.text('URGENT: 1 security update'), findsOneWidget);
     // The version check's OS line is not repeated beside the status report.
     expect(find.text('Debian GNU/Linux 13 (trixie)'), findsNothing);

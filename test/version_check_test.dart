@@ -27,7 +27,15 @@ final serverJson = {
   'host': 'server.elkuku.dev',
   'os': 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"',
   'plesk': 'Product version: Plesk Obsidian 18.0.82.5',
-  'php': {'cli': 'PHP 8.5.13 (cli)', 'fpm': 'php85-fpm'},
+  'php': {
+    'cli': 'PHP 8.5.13 (cli)',
+    'fpm': 'php85-fpm',
+    'details':
+        'PHP 8.5.13 (cli) (built: Nov 20 2026) (NTS)\nZend Engine v4.5.13',
+    'packages': [
+      {'name': 'php8.5-fpm', 'version': '8.5.13-3+debsuryorg13.1+1'},
+    ],
+  },
   'updates': {
     'pending': 2,
     'urgent': 1,
@@ -125,6 +133,22 @@ void main() {
       expect(calls, ['/opt/bin/version-check --json root@server.elkuku.dev']);
       expect(server.host, 'server.elkuku.dev');
       expect(server.phpVersion, '8.5.13');
+      expect(server.phpTooltip, '''
+PHP 8.5.13 (cli) (built: Nov 20 2026) (NTS)
+Zend Engine v4.5.13
+
+Installed:
+php8.5-fpm  8.5.13-3+debsuryorg13.1+1''');
+      expect(
+          const ServerVersion(host: 'h', phpCli: 'PHP 8.5.13 (cli)').phpTooltip,
+          'PHP 8.5.13 (cli)');
+      expect(
+          const ServerVersion(host: 'h', phpPackages: [
+            PackageUpdate(name: 'php8.5-cli', version: '1'),
+            PackageUpdate(name: 'php8.5-common', version: '2'),
+          ]).phpTooltip,
+          'Installed:\nphp8.5-cli     1\nphp8.5-common  2'
+              .replaceFirst('Installed', '\nInstalled'));
       expect(server.pleskVersion, contains('18.0.82.5'));
       expect(server.pendingUpdates, 2);
       expect(server.urgentUpdates, 1);
