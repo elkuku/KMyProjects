@@ -312,6 +312,48 @@ void main() {
       expect(find.byTooltip('Deploy to VM 2…'), findsNothing);
     });
 
+    testWidgets('the card shows the deploy status of the selected server only',
+        (tester) async {
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final settings = _MemorySettings([
+        Site(
+          name: 'Shop',
+          repoPath: '~/repos/shop',
+          targets: [
+            for (final server in ['VM 1', 'VM 2'])
+              SiteTarget(
+                name: server,
+                server: server,
+                subdomain: 'shop',
+                projectId: 'elkuku/shop',
+              ),
+          ],
+        ),
+      ]);
+      await tester.pumpWidget(MyApp(
+        preferences: _Preferences([vm1, vm2], 'VM 1'),
+        services: _services(settings, health: (server) async {
+          final json =
+              _health('test-${server.name}', server.siteDomain('shop'));
+          final site = (json['sites'] as List).single as Map<String, dynamic>;
+          site['project_id'] = 'elkuku/shop';
+          site['deploy'] = server == vm1
+              ? {'state': 'ok', 'when': '2026-11-26 08:45'}
+              : {'state': 'unknown', 'when': ''};
+          return ServerHealth.fromJson(json);
+        }),
+      ));
+      await tester.pumpAndSettle();
+
+      await expandRow(tester, 'Shop');
+      expect(find.text('deploy ok'), findsOneWidget);
+      expect(find.text('deploy unknown'), findsNothing);
+      expect(find.text('VM 2'), findsNothing);
+    });
+
     testWidgets('no deploy-to when the site is on the selected server',
         (tester) async {
       tester.view.physicalSize = const Size(1600, 1000);
@@ -383,9 +425,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fetched, ['VM 1', 'VM 2']);
-      // Both reports are on the same compact row, labelled by server.
-      expect(find.text('VM 1'), findsWidgets);
-      expect(find.text('VM 2'), findsWidgets);
+      // The row shows only the selected server's report (so no server labels);
+      // the actions for the other server stay.
+      expect(find.text('VM 2'), findsNothing);
       expect(find.textContaining('not in the projects'), findsNothing);
 
       await expandRow(tester, 'Shop');

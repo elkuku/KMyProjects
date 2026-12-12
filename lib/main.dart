@@ -669,16 +669,18 @@ class _MyHomePageState extends State<MyHomePage> {
     return ordered;
   }
 
-  /// Every report shown on a project card: one per environment/server match.
+  /// The report shown on a project card: only the selected server's, so the card's
+  /// status (HTTP, deploy, CRITICALs, code) is about the server being looked at.
   List<SiteServerHealth> _cardHealths(SiteInfo info) => [
         for (final entry in _matchedServers(info))
-          SiteServerHealth(
-            server: entry.key.name,
-            health: entry.value,
-            openLog: entry.key.isKMyServer
-                ? (levels) => _showLogEntries(entry.key, entry.value, levels)
-                : null,
-          ),
+          if (entry.key == _active)
+            SiteServerHealth(
+              server: entry.key.name,
+              health: entry.value,
+              openLog: entry.key.isKMyServer
+                  ? (levels) => _showLogEntries(entry.key, entry.value, levels)
+                  : null,
+            ),
       ];
 
   /// The site's parsed app log on [server] (`server-log <site> --entries`, read-only).
