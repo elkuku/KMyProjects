@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../screens/changes_screen.dart' show monoTextStyle;
+import 'package:url_launcher/url_launcher.dart';
+
 import '../support/server_health.dart';
+import 'ip_address.dart';
 
 enum SecurityTab { attacks, fail2ban }
 
@@ -13,23 +16,29 @@ Future<void> showSecurityDialog(
   required SecurityHealth security,
   String generatedAt = '',
   SecurityTab initialTab = SecurityTab.attacks,
+  OpenLink openLink = launchUrl,
 }) =>
     showDialog<void>(
       context: context,
       builder: (_) => SecurityDialog(
-          security: security, generatedAt: generatedAt, initialTab: initialTab),
+          security: security,
+          generatedAt: generatedAt,
+          initialTab: initialTab,
+          openLink: openLink),
     );
 
 class SecurityDialog extends StatefulWidget {
   final SecurityHealth security;
   final String generatedAt;
   final SecurityTab initialTab;
+  final OpenLink openLink;
 
   const SecurityDialog({
     super.key,
     required this.security,
     this.generatedAt = '',
     this.initialTab = SecurityTab.attacks,
+    this.openLink = launchUrl,
   });
 
   @override
@@ -38,6 +47,33 @@ class SecurityDialog extends StatefulWidget {
 
 class _SecurityDialogState extends State<SecurityDialog> {
   bool bansOnly = false;
+
+  Widget _ip(String ip, {TextStyle? style}) => IpAddress(
+      ip: ip,
+      security: widget.security,
+      style: style,
+      openLink: widget.openLink);
+
+  /// "  42  🇳🇱 93.123.109.105 ↗" per source, the count right-aligned.
+  Widget _sources(List<CountedItem> items) => items.isEmpty
+      ? const SelectableText('none', style: monoTextStyle)
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final item in items)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                      width: 50,
+                      child: Text('${item.count}',
+                          textAlign: TextAlign.right, style: monoTextStyle)),
+                  const SizedBox(width: 8),
+                  _ip(item.value),
+                ],
+              ),
+          ],
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +152,12 @@ class _SecurityDialogState extends State<SecurityDialog> {
             title: 'SSH logins',
             children: [
               if (attacks.logins.isEmpty) const Text('No logins.'),
-              for (final login in attacks.logins) _LoginRow(login: login),
+              for (final login in attacks.logins)
+                _LoginRow(
+                  login: login,
+                  viewer: widget.security.isViewer(login.ip),
+                  ip: (style) => _ip(login.ip, style: style),
+                ),
             ],
           ),
           _Box(
@@ -128,7 +169,7 @@ class _SecurityDialogState extends State<SecurityDialog> {
                       '${attacks.sshFailed} from ${attacks.sshFailedIps} IPs'),
               _Line(label: 'Bans', value: '${attacks.bans}'),
               _Line(
-                  label: 'Top sources', value: _counted(attacks.sshTopSources)),
+                  label: 'Top sources', child: _sources(attacks.sshTopSources)),
             ],
           ),
           _Box(
@@ -151,9 +192,38 @@ class _SecurityDialogState extends State<SecurityDialog> {
               ),
               _Line(label: 'Top paths', value: _counted(attacks.topPaths)),
               _Line(
-                  label: 'Top sources', value: _counted(attacks.webTopSources)),
+                  label: 'Top sources', child: _sources(attacks.webTopSources)),
             ],
           ),
+          _attribution(context),
+        ],
+      ),
+    );
+  }
+
+  /// DB-IP Lite is CC BY 4.0: the flags name their source.
+  Widget _attribution(BuildContext context) {
+    final month = widget.security.geoipMonth;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              month.isEmpty
+                  ? 'No country database on the server yet (bin/geoip-update).'
+                  : 'Countries: IP Geolocation by DB-IP (Lite, $month), '
+                      'looked up on the server.',
+              style:
+                  Theme.of(context).textTheme.bodySmall?.copyWith(color: muted),
+            ),
+          ),
+          if (month.isNotEmpty)
+            TextButton(
+              onPressed: () => widget.openLink(Uri.https('db-ip.com', '/')),
+              child: const Text('db-ip.com'),
+            ),
         ],
       ),
     );
@@ -171,7 +241,8 @@ class _SecurityDialogState extends State<SecurityDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (details.jails.isEmpty) const Text('No jails running.'),
-          for (final jail in details.jails) _JailCard(jail: jail),
+          for (final jail in details.jails)
+            _JailCard(jail: jail, ip: (ip) => _ip(ip)),
           const SizedBox(height: 12),
           _eventsHeader(context, details),
           const SizedBox(height: 4),
@@ -221,7 +292,8 @@ class _SecurityDialogState extends State<SecurityDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final event in events) _EventRow(event: event, showJail: showJail),
+        for (final event in events)
+          _EventRow(event: event, showJail: showJail, ip: _ip(event.ip)),
       ],
     );
   }
@@ -254,35 +326,48 @@ class _Box extends StatelessWidget {
 class _LoginRow extends StatelessWidget {
   final SshLogin login;
 
-  const _LoginRow({required this.login});
+  /// The login came from this app's own address: a new IP there is no warning.
+  final bool viewer;
+  final Widget Function(TextStyle style) ip;
+
+  const _LoginRow({required this.login, required this.ip, this.viewer = false});
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final warn = login.newIp || login.methods.contains('password');
+    final newIp = login.newIp && !viewer;
+    final warn = newIp || login.methods.contains('password');
     final notes = [
       if (login.newIp) 'NEW IP',
       if (login.methods.contains('password')) 'password',
     ];
+    final style = monoTextStyle.copyWith(
+      color: warn ? colors.error : null,
+      fontWeight: warn ? FontWeight.w600 : null,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 2, right: 8),
+            padding: const EdgeInsets.only(top: 4, right: 8),
             child: Icon(warn ? Icons.warning_amber : Icons.login,
                 size: 17, color: warn ? colors.error : colors.onSurfaceVariant),
           ),
           Expanded(
-            child: SelectableText(
-              '${login.user}@${login.ip}  ×${login.count}  '
-              'last ${login.last.replaceAll('T', ' ')}'
-              '${notes.isEmpty ? '' : '  ${notes.join(', ')}'}',
-              style: monoTextStyle.copyWith(
-                color: warn ? colors.error : null,
-                fontWeight: warn ? FontWeight.w600 : null,
-              ),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                Text(login.user, style: style),
+                ip(style),
+                Text(
+                  '×${login.count}  last ${login.last.replaceAll('T', ' ')}'
+                  '${notes.isEmpty ? '' : '  ${notes.join(', ')}'}',
+                  style: style,
+                ),
+              ],
             ),
           ),
         ],
@@ -293,8 +378,9 @@ class _LoginRow extends StatelessWidget {
 
 class _JailCard extends StatelessWidget {
   final Fail2banJail jail;
+  final Widget Function(String ip) ip;
 
-  const _JailCard({required this.jail});
+  const _JailCard({required this.jail, required this.ip});
 
   @override
   Widget build(BuildContext context) {
@@ -318,7 +404,12 @@ class _JailCard extends StatelessWidget {
             _Line(label: 'Rule', value: rule(jail)),
             _Line(
               label: 'Banned IPs',
-              value: jail.banned.isEmpty ? 'none' : jail.banned.join('\n'),
+              child: jail.banned.isEmpty
+                  ? const SelectableText('none', style: monoTextStyle)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [for (final banned in jail.banned) ip(banned)],
+                    ),
             ),
           ],
         ),
@@ -355,7 +446,10 @@ class _Line extends StatelessWidget {
   final String label;
   final String value;
 
-  const _Line({required this.label, required this.value});
+  /// Shown instead of [value], for rows of IP addresses.
+  final Widget? child;
+
+  const _Line({required this.label, this.value = '', this.child});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -368,7 +462,8 @@ class _Line extends StatelessWidget {
               child: Text(label,
                   style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
-            Expanded(child: SelectableText(value, style: monoTextStyle)),
+            Expanded(
+                child: child ?? SelectableText(value, style: monoTextStyle)),
           ],
         ),
       );
@@ -377,8 +472,10 @@ class _Line extends StatelessWidget {
 class _EventRow extends StatelessWidget {
   final Fail2banEvent event;
   final bool showJail;
+  final Widget ip;
 
-  const _EventRow({required this.event, required this.showJail});
+  const _EventRow(
+      {required this.event, required this.showJail, required this.ip});
 
   @override
   Widget build(BuildContext context) {
@@ -407,7 +504,7 @@ class _EventRow extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(child: SelectableText(event.ip, style: monoTextStyle)),
+          Expanded(child: Align(alignment: Alignment.centerLeft, child: ip)),
         ],
       ),
     );

@@ -9,6 +9,7 @@ import '../support/server_actions.dart';
 import '../support/server_api.dart';
 import '../support/server_health.dart';
 import '../widgets/collapsible_status.dart';
+import '../widgets/ip_address.dart';
 import '../widgets/security_dialog.dart';
 import '../widgets/server_action_dialog.dart';
 import '../widgets/vm_start_dialog.dart';
@@ -563,20 +564,19 @@ class ServerStatusReport extends StatelessWidget {
               generatedAt: generated,
             ),
           ),
-          if (attacks.newIpLogins.isNotEmpty)
+          // New IPs other than this app's own address (that one is you).
+          if (security.warnedLogins case final logins when logins.isNotEmpty)
             CollapsibleStatus(
               ok: false,
-              label: 'SSH logins from '
-                  '${countLabel(attacks.newIpLogins.length, 'new IP')}',
-              detail: attacks.newIpLogins.map((login) => login.ip).join(', '),
+              label: 'SSH logins from ${countLabel(logins.length, 'new IP')}',
+              detail: logins
+                  .map((login) =>
+                      '${countryFlag(security.countries[login.ip] ?? '')} '
+                          '${login.ip}'
+                      .trim())
+                  .join(', '),
               children: [
-                for (final login in attacks.newIpLogins)
-                  _StatusLine(
-                    ok: false,
-                    label: 'SSH login from new IP ${login.ip}',
-                    value:
-                        '(${login.user}, ${login.last.replaceAll('T', ' ')} UTC)',
-                  ),
+                for (final login in logins) _NewIpLogin(login, security),
               ],
             ),
         ],
@@ -882,6 +882,35 @@ class _StatusLine extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One login from a new IP: flag, address with its lookup links, user and time.
+class _NewIpLogin extends StatelessWidget {
+  final SshLogin login;
+  final SecurityHealth security;
+
+  const _NewIpLogin(this.login, this.security);
+
+  @override
+  Widget build(BuildContext context) {
+    final error = Theme.of(context).colorScheme.error;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          IpAddress(
+              ip: login.ip,
+              security: security,
+              style: monoTextStyle.copyWith(
+                  color: error, fontWeight: FontWeight.w600)),
+          Text('${login.user}, ${login.count}×, '
+              'last ${login.last.replaceAll('T', ' ')} UTC'),
         ],
       ),
     );

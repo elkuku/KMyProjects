@@ -235,6 +235,17 @@ class SecurityHealth {
 
   /// Attack summary of the last 24 h; null from an older server-health.
   final AttackSummary? attacks;
+
+  /// The address the report was read from (this app's SSH connection); empty from an older
+  /// server-health.
+  final String viewerIp;
+
+  /// ISO country code per IP, from the server's local DB-IP Lite database (bin/geoip-update);
+  /// IPs it does not know are missing.
+  final Map<String, String> countries;
+
+  /// The DB-IP Lite release the countries come from ("2026-12"); empty without a database.
+  final String geoipMonth;
   final bool supported;
 
   const SecurityHealth({
@@ -244,8 +255,20 @@ class SecurityHealth {
     required this.firewall,
     this.fail2ban,
     this.attacks,
+    this.viewerIp = '',
+    this.countries = const {},
+    this.geoipMonth = '',
     this.supported = true,
   });
+
+  /// Whether [ip] is the address this app reads the server from.
+  bool isViewer(String ip) => viewerIp.isNotEmpty && ip == viewerIp;
+
+  /// Logins from an IP new in these 24 h, without this app's own address: those are you.
+  List<SshLogin> get warnedLogins => [
+        for (final login in attacks?.newIpLogins ?? const <SshLogin>[])
+          if (!isViewer(login.ip)) login,
+      ];
 
   factory SecurityHealth.fromJson(Map<String, dynamic> json) => SecurityHealth(
         bannedNow: _int(json['bannedNow']),
@@ -258,6 +281,12 @@ class SecurityHealth {
         attacks: json['attacks'] is Map && _map(json['attacks']).isNotEmpty
             ? AttackSummary.fromJson(_map(json['attacks']))
             : null,
+        viewerIp: _string(json['viewerIp']),
+        countries: {
+          for (final entry in _map(json['countries']).entries)
+            if (entry.value is String) entry.key: entry.value as String,
+        },
+        geoipMonth: _string(_map(json['geoip'])['month']),
         supported:
             json.containsKey('supported') ? _bool(json['supported']) : true,
       );

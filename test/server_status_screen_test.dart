@@ -17,6 +17,8 @@ import 'package:kmy_projects/support/server_health.dart';
 import 'package:kmy_projects/support/settings.dart';
 import 'package:kmy_projects/support/site.dart';
 import 'package:kmy_projects/support/site_info.dart';
+import 'package:kmy_projects/widgets/ip_address.dart';
+import 'package:kmy_projects/widgets/security_dialog.dart';
 import 'package:kmy_projects/widgets/version_summary_card.dart';
 
 import 'helpers.dart';
@@ -109,6 +111,13 @@ Map<String, dynamic> _json({bool healthy = false}) => {
             {'ip': '198.51.100.40', 'count': 254},
           ],
         },
+        'viewerIp': '192.0.2.10',
+        'countries': {
+          '192.0.2.10': 'EC',
+          '192.0.2.99': 'CH',
+          '203.0.113.7': 'CN',
+        },
+        'geoip': {'source': 'DB-IP Lite', 'month': '2026-11'},
         'fail2ban': {
           'version': '1.1.0',
           'jails': [
@@ -421,9 +430,7 @@ void main() {
       expect(find.textContaining('(deploy, 2026-11-26'), findsNothing);
       await tester.tap(logins);
       await tester.pumpAndSettle();
-      expect(
-          find.text('SSH login from new IP 192.0.2.99  '
-              '(deploy, 2026-11-26 07:15:00 UTC)'),
+      expect(find.text('deploy, 1×, last 2026-11-26 07:15:00 UTC'),
           findsOneWidget);
 
       await tester.tap(find.text('Attacks (24 h)'));
@@ -434,7 +441,9 @@ void main() {
               of: find.byType(AlertDialog), matching: find.text('Security')),
           findsOneWidget);
       expect(find.text('SSH logins'), findsOneWidget);
-      expect(find.textContaining('deploy@192.0.2.99'), findsOneWidget);
+      final dialog = find.byType(AlertDialog);
+      expect(find.descendant(of: dialog, matching: find.text('192.0.2.99')),
+          findsOneWidget);
       expect(find.textContaining('NEW IP'), findsOneWidget);
       expect(find.text('2057 from 53 IPs'), findsOneWidget);
       expect(find.textContaining('/.env'), findsOneWidget);
@@ -468,6 +477,47 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       expect(find.text('Jail sshd'), findsNothing);
+    });
+
+    testWidgets('IPs carry their flag; the own IP is no warning; links open',
+        (tester) async {
+      final opened = <Uri>[];
+      final json = _json(healthy: true);
+      final security = json['security'] as Map<String, dynamic>;
+      // The new IP is this app's own address: no warning line at all.
+      security['viewerIp'] = '192.0.2.99';
+      await showScreen(tester, fetch: (_) async => ServerHealth.fromJson(json));
+      expect(find.textContaining('SSH logins from'), findsNothing);
+
+      final health = ServerHealth.fromJson(_json(healthy: true)).security;
+      expect(health.warnedLogins.map((l) => l.ip), ['192.0.2.99']);
+      expect(countryFlag('CH'), '\u{1F1E8}\u{1F1ED}');
+      expect(countryFlag('nope'), '');
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SecurityDialog(
+              security: health,
+              openLink: (uri) async {
+                opened.add(uri);
+                return true;
+              }),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      // Own IP: tagged, no lookup menu; others: flag and menu.
+      expect(find.text('your IP'), findsOneWidget);
+      expect(find.text('\u{1F1E8}\u{1F1ED}'), findsOneWidget); // CH, 192.0.2.99
+      expect(
+          find.text('\u{1F1E8}\u{1F1F3}'), findsOneWidget); // CN, 203.0.113.7
+      expect(find.textContaining('IP Geolocation by DB-IP (Lite, 2026-11)'),
+          findsOneWidget);
+
+      await tester.tap(find.byTooltip('Look up 192.0.2.99'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AbuseIPDB'));
+      await tester.pumpAndSettle();
+      expect(opened, [Uri.parse('https://www.abuseipdb.com/check/192.0.2.99')]);
     });
 
     testWidgets('shows problems first and the site reasons', (tester) async {
