@@ -26,7 +26,7 @@ class ServerApi {
   final String pleskHealth;
 
   ServerApi({RunFunction? run, String? pleskHealth})
-      : run = run ?? runCommand,
+      : run = run ?? runCheckCommand,
         pleskHealth = pleskHealth ?? _defaultPleskHealth;
 
   static String get _defaultPleskHealth {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kmy_projects/main.dart';
 import 'package:kmy_projects/support/app_services.dart';
@@ -487,6 +488,116 @@ void main() {
       expect(preferences.active, 'Plesk');
     });
 
+    testWidgets('the switch spinner stops once the server report is in',
+        (tester) async {
+      var checks = 0;
+      final gate = Completer<VersionReport>();
+      await tester.pumpWidget(MyApp(
+        preferences: _Memory([_vm, _healthPlesk], 'Test VM'),
+        autoVersionCheck: true,
+        services: AppServices(
+          settings: _Sites([
+            legacySite(
+                name: 'Shop',
+                url: 'https://shop.example.com',
+                repoPath: '/repo',
+                server: 'Plesk')
+          ]),
+          fetchInfo: (_) async =>
+              const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+          checkRepo: (_, __) async =>
+              const RepoStatus(branch: 'master', uncommitted: 0),
+          readLocal: (_) async => throw Exception('none'),
+          openInTargets: const [],
+          fetchServerHealth: (_) async => _healthy(),
+          // The startup check is instant; the one after switching (Composer) is slow.
+          checkVersions: (sites, server, {onProjectChecked}) async {
+            checks++;
+            return checks > 1
+                ? gate.future
+                : VersionReport(server: ServerVersion(host: 'start'));
+          },
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plesk  (remote elkuku.dev)'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+
+      // The version check is still running, but the menu spinner is already gone.
+      expect(checks, 2);
+      expect(find.byTooltip('Switching server…'), findsNothing);
+
+      gate.complete(VersionReport(server: ServerVersion(host: 'Plesk')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Switching server…'), findsNothing);
+    });
+
+    testWidgets(
+        'a late result of the previous server does not replace the new one',
+        (tester) async {
+      final pleskGate = Completer<VersionReport>();
+      final memory = _Memory([_vm, _healthPlesk], 'Plesk');
+      await tester.pumpWidget(MyApp(
+        preferences: memory,
+        autoVersionCheck: true,
+        services: AppServices(
+          settings: _Sites([
+            legacySite(
+                name: 'Shop',
+                url: 'https://shop.example.com',
+                repoPath: '/repo')
+          ]),
+          fetchInfo: (_) async =>
+              const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
+          checkRepo: (_, __) async =>
+              const RepoStatus(branch: 'master', uncommitted: 0),
+          readLocal: (_) async => throw Exception('none'),
+          openInTargets: const [],
+          fetchServerHealth: (_) async => _healthy(),
+          // Plesk's ssh times out long after the switch; the VM answers at once.
+          checkVersions: (sites, server, {onProjectChecked}) async {
+            for (final site in sites) {
+              onProjectChecked?.call(
+                  site, ProjectVersion(name: site.name, repoPath: '/repo'));
+            }
+            return server?.name == 'Plesk'
+                ? pleskGate.future
+                : VersionReport(serverError: 'vm check error');
+          },
+        ),
+      ));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      // Plesk's check still spins, so nothing settles until the switch.
+      await tester.tap(find.byTooltip('Switch the server the sites deploy to'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // The menu cannot settle while Plesk's check spins; choose with the keyboard.
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(memory.active, 'Test VM');
+      // The server half of the check is shown in the Server view.
+      await showView(tester, MainView.server);
+      expect(find.textContaining('vm check error'), findsOneWidget);
+
+      pleskGate.complete(VersionReport(serverError: 'plesk ssh timed out'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('plesk ssh timed out'), findsNothing);
+      expect(find.textContaining('vm check error'), findsOneWidget);
+      expect(find.textContaining('Version check failed'), findsNothing);
+    });
+
     testWidgets('a Plesk server gets a separate read-only health target',
         (tester) async {
       final preferences = _Memory([]);
@@ -776,6 +887,8 @@ void main() {
       await tester.pumpWidget(MyApp(
         preferences: _Memory([_plesk, _vm], 'Plesk'),
         services: AppServices(
+          // No real ssh in a widget test.
+          fetchServerHealth: (_) async => _healthy(),
           settings: _Sites(sites),
           fetchInfo: (_) async =>
               const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
@@ -840,6 +953,8 @@ void main() {
       await tester.pumpWidget(MyApp(
         preferences: _Memory([_plesk, _vm], 'Plesk'),
         services: AppServices(
+          // No real ssh in a widget test.
+          fetchServerHealth: (_) async => _healthy(),
           settings: _Sites(<Site>[]),
           fetchInfo: (_) async =>
               const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),
@@ -889,6 +1004,8 @@ void main() {
       await tester.pumpWidget(MyApp(
         preferences: _Memory([_plesk, _vm], 'Plesk'),
         services: AppServices(
+          // No real ssh in a widget test.
+          fetchServerHealth: (_) async => _healthy(),
           settings: _Sites(<Site>[]),
           fetchInfo: (_) async =>
               const SystemInfo(sfVersion: '8.1.11', phpVersion: '8.5.13'),

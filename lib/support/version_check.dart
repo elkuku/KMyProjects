@@ -316,7 +316,7 @@ class VersionCheckApi {
   final String versionCheck;
 
   VersionCheckApi({RunFunction? run, String? versionCheck})
-      : run = run ?? runCommand,
+      : run = run ?? runCheckCommand,
         versionCheck = versionCheck ?? _defaultVersionCheck;
 
   static String get _defaultVersionCheck {

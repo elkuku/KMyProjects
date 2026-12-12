@@ -261,11 +261,16 @@ class _MyHomePageState extends State<MyHomePage> {
   /// True while a version check runs; the affected summary and rows show their own spinners.
   bool versionChecking = false;
 
+  /// Version checks still running, per server name ('' = none selected). The summary spinner
+  /// follows the selected server's checks only, not a late one of the previous server.
+  final Map<String, int> _versionRuns = {};
+
   /// When the current version/security report was fetched, for the short switch cache.
   DateTime? _versionCheckAt;
 
-  /// True while a server switch is still rebuilding the rows; only the server menu shows a
-  /// small spinner, the old list stays visible and usable.
+  /// True until the newly selected server's report has arrived; only the server menu shows
+  /// a small spinner, the old list stays visible and usable. The version check that follows
+  /// shows its own spinners in the summary and the rows.
   bool switchingServer = false;
 
   AppServices get services => widget.services;
@@ -325,7 +330,7 @@ class _MyHomePageState extends State<MyHomePage> {
 
   /// Reads the report of every server with a health target. One future per server feeds
   /// the status pane (when that server is active) and the matching project cards.
-  /// Completes when all reports have settled, for the switch loading overlay.
+  /// Completes when all reports have settled, for the switch spinner.
   Future<void> _reloadHealth({Server? only}) async {
     final targets = only == null ? servers : [only];
     final futures = <String, Future<ServerHealth>>{
@@ -362,12 +367,14 @@ class _MyHomePageState extends State<MyHomePage> {
 
   /// Reloads everything depending on the active server and waits until the visible data
   /// has settled. Each part shows its own spinner while it is pending; no full-window overlay.
+  /// The menu spinner stops earlier, once the server report is in.
   Future<void> _reloadActiveData({
     bool showLoading = true,
     bool refresh = false,
     bool serverSwitch = false,
   }) async {
     if (showLoading && mounted) setState(() => switchingServer = true);
+    Future<void>? versions;
     try {
       // A server switch only rebuilds projects that have an environment on that
       // server; other rows keep their cached futures until Refresh or the TTL ends.
@@ -385,14 +392,16 @@ class _MyHomePageState extends State<MyHomePage> {
               ? _reloadHealth(only: active)
               : Future<void>.value()
           : _reloadHealth();
-      await Future.wait([
-        health,
-        if (widget.autoVersionCheck)
-          _runVersionCheck(force: refresh, serverSwitch: serverSwitch),
-      ]);
+      if (widget.autoVersionCheck) {
+        versions = _runVersionCheck(force: refresh, serverSwitch: serverSwitch);
+      }
+      // The menu spinner only covers the server's own report. The version check runs
+      // Composer for every project and can take long; its rows have their own spinners.
+      await health;
     } finally {
       if (showLoading && mounted) setState(() => switchingServer = false);
     }
+    await versions;
   }
 
   bool _fresh(DateTime? at) =>
@@ -437,6 +446,11 @@ class _MyHomePageState extends State<MyHomePage> {
         }
       });
     }
+    final runKey = active?.name ?? '';
+    _versionRuns[runKey] = (_versionRuns[runKey] ?? 0) + 1;
+    // The selected server can change while the check runs (an unreachable server's ssh
+    // takes about 2 minutes to give up); its server half must not replace the new one's.
+    bool stale() => activeServer != (active?.name ?? '');
     try {
       final fresh = await services.checkVersions(
         checked,
@@ -453,24 +467,53 @@ class _MyHomePageState extends State<MyHomePage> {
           });
         },
       );
-      final report =
-          (serverSwitch || checkedOverride != null) && previous != null
-              ? _mergeVersionReport(fresh, checked, previous)
-              : fresh;
-      if (mounted) {
+      // Merge into the report as it is now, not as it was when this check started: a
+      // newer check may have finished in between.
+      final current = versionReport;
+      final merge = serverSwitch || checkedOverride != null || stale();
+      final merged = merge && current != null
+          ? _mergeVersionReport(fresh, checked, current)
+          : fresh;
+      final VersionReport? report;
+      if (!stale()) {
+        report = merged;
+      } else if (current != null) {
+        // Project results are local Composer checks and stay valid; the server half
+        // belongs to the server selected now.
+        report = VersionReport(
+          generatedAt: current.generatedAt,
+          server: current.server,
+          serverError: current.serverError,
+          projects: merged.projects,
+        );
+      } else {
+        report = null;
+      }
+      if (mounted && report != null) {
+        final keepTime = stale();
         setState(() {
-          _versionCheckAt = DateTime.now();
-          _applyVersionReport(report);
+          if (!keepTime) _versionCheckAt = DateTime.now();
+          _applyVersionReport(report!);
         });
       }
     } catch (error) {
-      if (mounted) _showMessage('Version check failed: $error');
+      if (mounted && !stale()) _showMessage('Version check failed: $error');
     } finally {
+      final left = (_versionRuns[runKey] ?? 1) - 1;
+      if (left > 0) {
+        _versionRuns[runKey] = left;
+      } else {
+        _versionRuns.remove(runKey);
+      }
       if (mounted) {
         setState(() {
-          versionChecking = false;
+          // Another check may still run; only its own rows stop spinning.
+          versionChecking = (_versionRuns[activeServer] ?? 0) > 0;
           for (final info in siteInfos) {
-            info.versionChecking = false;
+            if (_versionRuns.isEmpty ||
+                (info.site != null && checked.contains(info.site))) {
+              info.versionChecking = false;
+            }
           }
         });
       }
