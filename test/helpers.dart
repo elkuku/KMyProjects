@@ -115,6 +115,7 @@ Future<void> showView(WidgetTester tester, MainView view) async {
       MainView.projects => Icons.view_list_outlined,
       MainView.server => Icons.dns_outlined,
       MainView.monitoring => Icons.monitor_heart_outlined,
+      MainView.backups => Icons.backup_outlined,
     }),
   ));
   await tester.pumpAndSettle();

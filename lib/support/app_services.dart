@@ -1,4 +1,7 @@
+import 'backup_overview.dart';
+import 'db_backup.dart';
 import 'local_backups.dart';
+import 'server.dart';
 import 'project_id_check.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -90,6 +93,12 @@ class AppServices {
   final Future<List<LocalDbDump>> Function(String folder, String name)
       findLocalDumps;
 
+  /// Every backup in the local backup folder, for the Backups view.
+  final Future<List<BackupEntry>> Function(String folder) scanLocalBackups;
+
+  /// Every database dump on a KMyServer, for the Backups view.
+  final Future<List<BackupEntry>> Function(Server server) fetchServerBackups;
+
   AppServices({
     Settings? settings,
     Future<SystemInfo> Function(String url)? fetchInfo,
@@ -116,6 +125,8 @@ class AppServices {
     RunInputFunction? runInput,
     Future<List<LocalDbDump>> Function(String folder, String name)?
         findLocalDumps,
+    Future<List<BackupEntry>> Function(String folder)? scanLocalBackups,
+    Future<List<BackupEntry>> Function(Server server)? fetchServerBackups,
   })  : settings = settings ?? Settings(),
         fetchInfo = fetchInfo ?? fetchSystemInfo,
         checkRepo = checkRepo ??
@@ -143,7 +154,13 @@ class AppServices {
         upstreamTime = upstreamTime ?? RepoStatus.upstreamCommitTime,
         projectIds = projectIds ?? const ProjectIdCheck(),
         runInput = runInput ?? runCommandWithInput,
-        findLocalDumps = findLocalDumps ?? LocalDbBackups.find;
+        findLocalDumps = findLocalDumps ?? LocalDbBackups.find,
+        scanLocalBackups = scanLocalBackups ?? LocalBackupScan.scan,
+        fetchServerBackups = fetchServerBackups ?? _serverBackups;
+
+  static Future<List<BackupEntry>> _serverBackups(Server server) async =>
+      serverBackupEntries(
+          server.name, await ServerDbBackups.fetch(server, runCheckCommand));
 
   /// Local development servers (Caddy's local CA on the test VM, the Symfony CLI) use their
   /// own certificates. They are accepted for loopback addresses only, which never leave

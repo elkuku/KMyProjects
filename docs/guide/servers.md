@@ -175,6 +175,18 @@ environment on the server.
   `https://shop.localhost:8443` on the test VM; the helper text below the field shows it.
 - The local folder must not exist yet.
 
+## Backups
+
+The **Backups** view lists every project with its backups on this computer (the **Local backup
+folder**) and on the selected KMyServer: database dumps, shared files and the archives of removed
+sites. Click a project to see each backup. It only reads; nothing is changed.
+
+- Backups are linked by exact name: the project's **Backup database name** and its site names on
+  the servers (from the server report and the git remotes). The rest is listed under **Not linked
+  to a project**.
+- A warning marks a project whose newest database copy on this computer is more than two days old,
+  or which only has one on the server.
+
 ::: info Local certificates
 Sites on `localhost`, `*.localhost` or `127.x.x.x` (the test VM, the Symfony CLI) often use their
 own certificate authority. The app accepts their certificates; for every other address the

@@ -45,6 +45,19 @@ void main() {
     expect(choices.first.label, '2026-11-26 · pg-good.dump');
   });
 
+  test('connection notices around the report are ignored', () async {
+    final choices = await ServerDbBackups.fetch(
+      vm,
+      (executable, arguments, onOutput, {workingDirectory}) async {
+        onOutput('Fontconfig error: No writable cache directories');
+        onOutput('{"sets":[{"date":"2026-11-26","dumps":["pg-a.dump"]}]}');
+        onOutput('Connection closed');
+        return 0;
+      },
+    );
+    expect(choices.single.file, 'pg-a.dump');
+  });
+
   test('an empty report means no dumps', () async {
     final choices = await ServerDbBackups.fetch(
       vm,

@@ -24,6 +24,7 @@ so they need `git`.
 | `lib/support/single_instance.dart` | Per-user startup lock (a Unix socket) as fallback; GTK's own uniqueness raises the existing window before Dart starts. |
 | `lib/support/server_api.dart` | Runs the installed `server-health --json` over SSH on KMyServer or the workstation's read-only `plesk-health --json <target>` on Plesk, with fixed commands. |
 | `lib/support/server_health.dart` | The typed v1 health report for both sources; flattens its warnings for the status page. |
+| `lib/support/backup_overview.dart` | Lists all local backups and links them, and the selected KMyServer's dumps, to projects by exact name; shown by `lib/screens/backups_screen.dart`. |
 | `lib/support/panel_log.dart` | Splits a panel log line into timestamp, level, source and message for the collapsed error list. |
 | `lib/support/plural.dart` | Shared singular/plural count labels (`1 advisory`, `2 advisories`). |
 | `lib/support/version_check.dart` | Runs the read-only workstation `version-check --json`, local Composer `outdated`/`audit`, `importmap:outdated` and `composer recipes --outdated` commands; typed report with urgent security flags, direct-only outdated warnings, AssetMapper packages and Symfony Flex recipes. |

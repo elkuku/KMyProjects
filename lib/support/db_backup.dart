@@ -58,10 +58,18 @@ class ServerDbBackups {
       lines.add,
     );
     if (code != 0) {
-      throw StateError('Reading the backup sets failed (exit $code)');
+      throw StateError(
+          'Reading the backup sets failed (exit $code)\n${lines.join('\n')}');
     }
 
-    final json = jsonDecode(lines.join('\n'));
+    // ssh and its askpass helper can write notices to stderr, which is merged into the
+    // output; the report itself is one line.
+    final report =
+        lines.where((line) => line.startsWith('{"sets":')).firstOrNull;
+    if (report == null) {
+      throw FormatException('No backup sets in the output', lines.join('\n'));
+    }
+    final json = jsonDecode(report);
     final sets = json is Map ? json['sets'] : null;
     if (sets is! List) return const [];
 

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'support/backup_overview.dart';
 import 'support/local_backups.dart';
 import 'support/project_id_check.dart';
 import 'support/app_services.dart';
@@ -17,6 +18,7 @@ import 'support/server_actions.dart';
 import 'support/site.dart';
 import 'support/site_info.dart';
 import 'support/version_check.dart';
+import 'screens/backups_screen.dart';
 import 'screens/changes_screen.dart';
 import 'screens/monitoring_screen.dart';
 import 'screens/server_status_screen.dart';
@@ -1771,6 +1773,7 @@ class _MyHomePageState extends State<MyHomePage> {
     if (!loaded) return const Center(child: CircularProgressIndicator());
     if (view == MainView.projects) return _siteList(context);
     if (view == MainView.monitoring) return _monitoring(context);
+    if (view == MainView.backups) return _backups();
 
     final server = _active;
     if (server == null ||
@@ -1824,6 +1827,52 @@ class _MyHomePageState extends State<MyHomePage> {
     );
   }
 
+  /// Every project's backups. They are linked by exact names only: the project's backup
+  /// database name, its site on a server (by `project_id`) and its KMyServer git remotes.
+  Widget _backups() {
+    final server = _active;
+    return BackupsPanel(
+      folder: localBackupFolder,
+      server: server != null && server.isKMyServer ? server : null,
+      projects: [
+        for (final info in siteInfos)
+          BackupProject(title: info.name, names: {
+            if (info.site?.backupDb case final String name?
+                when name.isNotEmpty)
+              name,
+            for (final server in _healthServers)
+              if (_healthFor(server, info)?.name case final String name?
+                  when name.isNotEmpty)
+                name,
+          }),
+      ],
+      siteNames: _remoteSiteNames,
+      scanLocal: services.scanLocalBackups,
+      fetchServer: services.fetchServerBackups,
+    );
+  }
+
+  /// The KMyServer site names in each project's git remotes; they are known even when a
+  /// server does not answer. A repository that cannot be read adds none.
+  Future<Map<String, Set<String>>> _remoteSiteNames() async {
+    final result = <String, Set<String>>{};
+    await Future.wait([
+      for (final info in siteInfos)
+        if (info.repoPath case final String path?)
+          () async {
+            try {
+              final remotes = await services.listRemotes(path);
+              result.putIfAbsent(info.name, () => {}).addAll([
+                for (final (_, url) in remotes)
+                  if (KMyServerSite.fromRemoteUrl(url) case final site?)
+                    site.name,
+              ]);
+            } catch (_) {}
+          }(),
+    ]);
+    return result;
+  }
+
   Widget _noServerMessage(BuildContext context, Server? server) {
     final theme = Theme.of(context);
     return Center(
@@ -1863,7 +1912,7 @@ class _MyHomePageState extends State<MyHomePage> {
         builder: (context, snapshot) {
           final problems = snapshot.data?.warnings.length ?? 0;
           // Labels only where they fit: from 800 px the app bar holds the icons alone.
-          final labels = MediaQuery.sizeOf(context).width >= 1100;
+          final labels = MediaQuery.sizeOf(context).width >= 1280;
           final serverTip = problems > 0
               ? '$problems ${problems == 1 ? 'problem' : 'problems'} on ${server!.name}'
               : 'Server';
@@ -1891,6 +1940,12 @@ class _MyHomePageState extends State<MyHomePage> {
                 icon: const Icon(Icons.monitor_heart_outlined),
                 label: labels ? const Text('Monitoring') : null,
                 tooltip: 'Monitoring',
+              ),
+              ButtonSegment(
+                value: MainView.backups,
+                icon: const Icon(Icons.backup_outlined),
+                label: labels ? const Text('Backups') : null,
+                tooltip: 'Backups',
               ),
             ],
             selected: {view},
@@ -1952,6 +2007,6 @@ class _MyHomePageState extends State<MyHomePage> {
   }
 }
 
-/// What the main window shows: the project list, the selected server's status or its
-/// monitoring history.
-enum MainView { projects, server, monitoring }
+/// What the main window shows: the project list, the selected server's status, its
+/// monitoring history or the projects' backups.
+enum MainView { projects, server, monitoring, backups }
