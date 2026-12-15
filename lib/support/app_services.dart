@@ -99,6 +99,9 @@ class AppServices {
   /// Every database dump on a KMyServer, for the Backups view.
   final Future<List<BackupEntry>> Function(Server server) fetchServerBackups;
 
+  /// A KMyServer's last upload to Backblaze B2; null while it has none.
+  final Future<CloudBackups?> Function(Server server) fetchCloudBackups;
+
   AppServices({
     Settings? settings,
     Future<SystemInfo> Function(String url)? fetchInfo,
@@ -127,6 +130,7 @@ class AppServices {
         findLocalDumps,
     Future<List<BackupEntry>> Function(String folder)? scanLocalBackups,
     Future<List<BackupEntry>> Function(Server server)? fetchServerBackups,
+    Future<CloudBackups?> Function(Server server)? fetchCloudBackups,
   })  : settings = settings ?? Settings(),
         fetchInfo = fetchInfo ?? fetchSystemInfo,
         checkRepo = checkRepo ??
@@ -156,7 +160,9 @@ class AppServices {
         runInput = runInput ?? runCommandWithInput,
         findLocalDumps = findLocalDumps ?? LocalDbBackups.find,
         scanLocalBackups = scanLocalBackups ?? LocalBackupScan.scan,
-        fetchServerBackups = fetchServerBackups ?? _serverBackups;
+        fetchServerBackups = fetchServerBackups ?? _serverBackups,
+        fetchCloudBackups = fetchCloudBackups ??
+            ((server) => CloudBackups.fetch(server, runCheckCommand));
 
   static Future<List<BackupEntry>> _serverBackups(Server server) async =>
       serverBackupEntries(

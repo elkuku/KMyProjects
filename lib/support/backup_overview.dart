@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'db_backup.dart';
+import 'deployer.dart' show RunFunction;
 import 'repo_status.dart';
+import 'server.dart';
 
 enum BackupKind {
   /// A database dump from a dated nightly set.
@@ -14,12 +17,17 @@ enum BackupKind {
   files,
 }
 
-/// One backup of one database or site, on this computer or on a server.
+/// Where a backup is.
+enum BackupPlace { local, server, cloud }
+
+/// One backup of one database or site, on this computer, on a server or in the cloud.
 class BackupEntry {
   final BackupKind kind;
 
   /// The database or site name the backup belongs to.
   final String name;
+
+  final BackupPlace place;
 
   /// The folder below the local backup folder, or the server's name.
   final String source;
@@ -33,20 +41,15 @@ class BackupEntry {
   /// Null when unknown: servers list their dumps without sizes.
   final int? bytes;
 
-  /// The local path; empty for a backup on a server.
-  final String path;
-
   const BackupEntry({
     required this.kind,
     required this.name,
     required this.source,
     required this.file,
     this.date = '',
+    this.place = BackupPlace.local,
     this.bytes,
-    this.path = '',
   });
-
-  bool get isLocal => path.isNotEmpty;
 }
 
 /// A project with the exact names its backups can have: the backup database name and
@@ -66,8 +69,8 @@ class ProjectBackups {
   ProjectBackups(this.project, Iterable<BackupEntry> entries)
       : entries = sortBackups(entries);
 
-  Iterable<BackupEntry> get local => entries.where((e) => e.isLocal);
-  Iterable<BackupEntry> get remote => entries.where((e) => !e.isLocal);
+  Iterable<BackupEntry> at(BackupPlace place) =>
+      entries.where((e) => e.place == place);
 
   /// The date of the newest database dump in [entries]; empty without one.
   static String newest(Iterable<BackupEntry> entries) => entries
@@ -120,11 +123,89 @@ List<BackupEntry> serverBackupEntries(
           BackupEntry(
             kind: BackupKind.database,
             name: name,
+            place: BackupPlace.server,
             source: server,
             date: dump.date,
             file: dump.file,
           ),
     ];
+
+/// What a KMyServer last uploaded to Backblaze B2 (`server-b2`): its encrypted copy of the
+/// nightly database dumps, as listed by the newest snapshot itself.
+class CloudBackups {
+  static const name = 'Backblaze B2';
+
+  final DateTime lastOk;
+  final int snapshots;
+  final int bytes;
+
+  /// The free allowance.
+  final int freeBytes;
+  final List<BackupEntry> entries;
+
+  const CloudBackups({
+    required this.lastOk,
+    required this.snapshots,
+    required this.bytes,
+    required this.freeBytes,
+    required this.entries,
+  });
+
+  /// The server uploads every night.
+  bool isStale(DateTime now) => now.difference(lastOk).inHours > 26;
+
+  /// Null while the upload is not set up (`lastOk` is null).
+  static CloudBackups? fromJson(Map<String, dynamic> json, String server) {
+    if (json['schema'] != 1) {
+      throw const FormatException('Unknown server-b2 status');
+    }
+    final lastOk = json['lastOk'];
+    if (lastOk is! String) return null;
+    int number(Object? value) => value is num ? value.toInt() : 0;
+    return CloudBackups(
+      lastOk: DateTime.parse(lastOk),
+      snapshots: number(json['snapshots']),
+      bytes: number(json['bytes']),
+      freeBytes: number(json['freeBytes']),
+      entries: [
+        for (final item in json['dumps'] as List? ?? const [])
+          if (item case {'date': final String date, 'file': final String file})
+            if (LocalBackupScan.databaseOf(file) case final String name?)
+              BackupEntry(
+                kind: BackupKind.database,
+                name: name,
+                place: BackupPlace.cloud,
+                source: server,
+                date: date,
+                file: file,
+                bytes: number(item['bytes']),
+              ),
+      ],
+    );
+  }
+
+  /// Runs the fixed, read-only `server-b2 status` as root on [server]. Null when it is not
+  /// installed (exit 127) or not set up.
+  static Future<CloudBackups?> fetch(Server server, RunFunction run) async {
+    final lines = <String>[];
+    final code = await run(
+      'ssh',
+      server.sshArgs('root', ['/usr/local/sbin/server-b2', 'status']),
+      lines.add,
+    );
+    if (code == 127) return null;
+    if (code != 0) {
+      throw StateError('server-b2 failed (exit $code)\n${lines.join('\n')}');
+    }
+    // ssh notices are merged into the output; the status itself is one line.
+    final report =
+        lines.where((line) => line.startsWith('{"schema":')).firstOrNull;
+    if (report == null) {
+      throw FormatException('No server-b2 status', lines.join('\n'));
+    }
+    return fromJson(jsonDecode(report) as Map<String, dynamic>, server.name);
+  }
+}
 
 /// Lists every backup below the local backup folder:
 /// `<host>/db/<date>/`, `<host>/removed/<date>/` and `<host>/files/<site>/`.
@@ -140,6 +221,34 @@ class LocalBackupScan {
   static String? databaseOf(String file) =>
       (_postgres.firstMatch(file) ?? _mariadb.firstMatch(file))?[1];
 
+  /// The backup at `<host>/db|removed/<date>/<file>` or `<host>/files/<site>`; null for
+  /// anything else.
+  static BackupEntry? classify(List<String> path, {int? bytes}) {
+    switch (path) {
+      case [final host, 'files', final site]:
+        return BackupEntry(
+            kind: BackupKind.files,
+            name: site,
+            source: host,
+            file: 'files/$site',
+            bytes: bytes);
+      case [final host, 'db' || 'removed', final date, final file]
+          when _date.hasMatch(date):
+        final removed = path[1] == 'removed';
+        final name =
+            removed ? _removed.firstMatch(file)?.group(1) : databaseOf(file);
+        if (name == null) return null;
+        return BackupEntry(
+            kind: removed ? BackupKind.removedSite : BackupKind.database,
+            name: name,
+            source: host,
+            date: date,
+            file: file,
+            bytes: bytes);
+    }
+    return null;
+  }
+
   static Future<List<BackupEntry>> scan(String folder) async {
     if (folder.trim().isEmpty) return const [];
     final root = Directory(RepoStatus.expandHome(folder.trim()));
@@ -149,30 +258,13 @@ class LocalBackupScan {
     final found = <BackupEntry>[];
     for (final host in await _folders(root)) {
       final source = _name(host);
-      for (final (sub, kind, nameOf) in [
-        ('db', BackupKind.database, databaseOf),
-        (
-          'removed',
-          BackupKind.removedSite,
-          (String file) => _removed.firstMatch(file)?[1],
-        ),
-      ]) {
+      for (final sub in const ['db', 'removed']) {
         for (final day in await _folders(Directory('${host.path}/$sub'))) {
-          final date = _name(day);
-          if (!_date.hasMatch(date)) continue;
           await for (final file in day.list(followLinks: false)) {
             if (file is! File) continue;
-            final name = nameOf(_name(file));
-            if (name == null) continue;
-            found.add(BackupEntry(
-              kind: kind,
-              name: name,
-              source: source,
-              date: date,
-              file: _name(file),
-              bytes: await file.length(),
-              path: file.path,
-            ));
+            final entry = classify([source, sub, _name(day), _name(file)],
+                bytes: await file.length());
+            if (entry != null) found.add(entry);
           }
         }
       }
@@ -182,14 +274,7 @@ class LocalBackupScan {
             in site.list(recursive: true, followLinks: false)) {
           if (file is File) bytes += await file.length();
         }
-        found.add(BackupEntry(
-          kind: BackupKind.files,
-          name: _name(site),
-          source: source,
-          file: 'files/${_name(site)}',
-          bytes: bytes,
-          path: site.path,
-        ));
+        found.add(classify([source, 'files', _name(site)], bytes: bytes)!);
       }
     }
     return found;

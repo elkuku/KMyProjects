@@ -179,7 +179,9 @@ environment on the server.
 
 The **Backups** view lists every project with its backups on this computer (the **Local backup
 folder**) and on the selected KMyServer: database dumps, shared files and the archives of removed
-sites. Click a project to see each backup. It only reads; nothing is changed.
+sites. If the server uploads its dumps to Backblaze B2 (KMyServer's `server-b2`), the state of
+that upload and its copies are shown too. Click a project to see each backup. It only reads;
+nothing is changed.
 
 - Backups are linked by exact name: the project's **Backup database name** and its site names on
   the servers (from the server report and the git remotes). The rest is listed under **Not linked

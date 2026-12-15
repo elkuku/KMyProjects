@@ -5,8 +5,8 @@ import '../support/plural.dart';
 import '../support/server.dart';
 import '../support/server_metrics.dart' show formatBytes;
 
-/// The fourth main view: the backups of every project, on this computer (pulled copies)
-/// and on the selected KMyServer. Read-only.
+/// The fourth main view: the backups of every project, on this computer (pulled copies),
+/// on the selected KMyServer and in Backblaze B2. Read-only.
 class BackupsPanel extends StatefulWidget {
   final List<BackupProject> projects;
   final String folder;
@@ -16,6 +16,9 @@ class BackupsPanel extends StatefulWidget {
 
   final Future<List<BackupEntry>> Function(String folder) scanLocal;
   final Future<List<BackupEntry>> Function(Server server) fetchServer;
+
+  /// The server's last upload to the cloud; null while it is not set up.
+  final Future<CloudBackups?> Function(Server server) fetchCloud;
 
   /// Site names per project title that take a read (the git remotes), merged with
   /// [BackupProject.names].
@@ -30,6 +33,7 @@ class BackupsPanel extends StatefulWidget {
     required this.server,
     required this.scanLocal,
     required this.fetchServer,
+    required this.fetchCloud,
     required this.siteNames,
     this.now = DateTime.now,
   });
@@ -41,9 +45,11 @@ class BackupsPanel extends StatefulWidget {
 class _BackupsPanelState extends State<BackupsPanel> {
   List<BackupEntry>? local;
   List<BackupEntry>? remote;
+  CloudBackups? cloud;
   Map<String, Set<String>>? names;
   Object? localError;
   Object? remoteError;
+  Object? cloudError;
 
   /// Results of an older load (before a server switch or refresh) are dropped.
   int _run = 0;
@@ -68,7 +74,8 @@ class _BackupsPanelState extends State<BackupsPanel> {
     final run = ++_run;
     local = remote = null;
     names = null;
-    localError = remoteError = null;
+    cloud = null;
+    localError = remoteError = cloudError = null;
 
     void read<T>(Future<T> Function() source, void Function(T) done,
         void Function(Object) failed) {
@@ -85,6 +92,8 @@ class _BackupsPanelState extends State<BackupsPanel> {
     if (widget.server case final server?) {
       read(() => widget.fetchServer(server), (v) => remote = v,
           (e) => remoteError = e);
+      read(() => widget.fetchCloud(server), (v) => cloud = v,
+          (e) => cloudError = e);
     }
   }
 
@@ -107,6 +116,7 @@ class _BackupsPanelState extends State<BackupsPanel> {
     ], [
       ...?local,
       ...?remote,
+      ...?cloud?.entries,
     ]);
 
     return SingleChildScrollView(
@@ -157,6 +167,10 @@ class _BackupsPanelState extends State<BackupsPanel> {
               if (remoteError != null)
                 _error(theme,
                     'Could not read the backups on ${widget.server!.name}: $remoteError'),
+              if (cloudError != null)
+                _error(theme,
+                    'Could not read the Backblaze B2 status: $cloudError'),
+              if (cloud case final cloud?) _cloud(theme, cloud),
               // Without the site names a backup could show up as unlinked for a moment.
               if (names != null && (local != null || remote != null)) ...[
                 for (final project in projects) _project(theme, project),
@@ -188,7 +202,8 @@ class _BackupsPanelState extends State<BackupsPanel> {
         ),
       );
     }
-    final newest = ProjectBackups.newest(backups.local);
+    final here = backups.at(BackupPlace.local);
+    final newest = ProjectBackups.newest(here);
     // A failed or unfinished local read says nothing about the copies here.
     final bad = local != null &&
         (newest.isEmpty
@@ -205,10 +220,37 @@ class _BackupsPanelState extends State<BackupsPanel> {
         ),
         title: Text(backups.project.title),
         subtitle: Text([
-          if (local != null) _summary('This computer', backups.local),
-          if (remote != null) _summary(widget.server!.name, backups.remote),
+          if (local != null) _summary('This computer', here),
+          if (remote != null)
+            _summary(widget.server!.name, backups.at(BackupPlace.server)),
+          if (cloud != null)
+            _summary(CloudBackups.name, backups.at(BackupPlace.cloud)),
         ].join('\n')),
         children: [for (final entry in backups.entries) _entry(entry)],
+      ),
+    );
+  }
+
+  /// The state of the whole upload; what it holds per project is on the cards.
+  Widget _cloud(ThemeData theme, CloudBackups cloud) {
+    final stale = cloud.isStale(widget.now());
+    final full = cloud.freeBytes > 0 && cloud.bytes > cloud.freeBytes * 0.8;
+    final bad = stale || full;
+    String two(int n) => '$n'.padLeft(2, '0');
+    final at = cloud.lastOk.toLocal();
+    return Card(
+      child: ListTile(
+        leading: Icon(bad ? Icons.warning_amber : Icons.cloud_done_outlined,
+            color: bad ? theme.colorScheme.error : Colors.green),
+        title: const Text(CloudBackups.name),
+        subtitle: Text([
+          '${stale ? 'No upload since' : 'Last upload'} '
+              '${at.year}-${two(at.month)}-${two(at.day)} ${two(at.hour)}:${two(at.minute)}',
+          countLabel(cloud.snapshots, 'snapshot'),
+          '${formatBytes(cloud.bytes)} stored'
+              '${cloud.freeBytes > 0 ? ' of ${formatBytes(cloud.freeBytes)} free' : ''}',
+          'encrypted',
+        ].join(' · ')),
       ),
     );
   }
@@ -255,9 +297,11 @@ class _BackupsPanelState extends State<BackupsPanel> {
             size: 20),
         title: Text(
             '${entry.date.isEmpty ? 'Latest copy' : entry.date} · ${entry.file}'),
-        subtitle: Text(entry.isLocal
-            ? 'This computer · ${entry.source}'
-            : 'On ${entry.source}'),
+        subtitle: Text(switch (entry.place) {
+          BackupPlace.local => 'This computer · ${entry.source}',
+          BackupPlace.server => 'On ${entry.source}',
+          BackupPlace.cloud => '${CloudBackups.name} · ${entry.source}',
+        }),
         trailing: entry.bytes == null ? null : Text(formatBytes(entry.bytes!)),
       );
 }

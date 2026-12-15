@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -24,7 +25,7 @@ BackupEntry dump(String name, String date, {bool local = true}) => BackupEntry(
       date: date,
       file: 'pg-$name.dump',
       bytes: local ? 2048 : null,
-      path: local ? '/b/$date/pg-$name.dump' : '',
+      place: local ? BackupPlace.local : BackupPlace.server,
     );
 
 class _Sites extends Settings {
@@ -69,7 +70,8 @@ void main() {
       'removedSite my-shop 2026-12-11',
       'files maxfielder ',
     ]);
-    expect(found.every((e) => e.bytes == 5 && e.isLocal), isTrue);
+    expect(found.every((e) => e.bytes == 5 && e.place == BackupPlace.local),
+        isTrue);
     expect(LocalBackupScan.scan('${tmp.path}/nope'), throwsStateError);
   });
 
@@ -90,7 +92,8 @@ void main() {
   test('server dumps become entries; age counts UTC days', () {
     final entry = serverBackupEntries('IONOS',
         const [DbDumpChoice(date: '2026-12-15', file: 'pg-a.dump')]).single;
-    expect((entry.name, entry.source, entry.isLocal), ('a', 'IONOS', false));
+    expect((entry.name, entry.source, entry.place),
+        ('a', 'IONOS', BackupPlace.server));
     final now = DateTime.utc(2026, 12, 15, 23);
     expect(backupAgeDays('2026-12-15', now), 0);
     expect(backupIsStale('2026-12-13', now), isFalse);
@@ -99,6 +102,7 @@ void main() {
 
   Future<void> pumpPanel(WidgetTester tester,
       {required List<BackupEntry> local,
+      CloudBackups? cloud,
       Future<List<BackupEntry>> Function(Server)? fetch}) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -111,6 +115,7 @@ void main() {
           server: ionos,
           scanLocal: (_) async => local,
           fetchServer: fetch ?? (_) async => [],
+          fetchCloud: (_) async => cloud,
           siteNames: () async => {},
           now: () => DateTime.utc(2026, 12, 15),
         ),
@@ -118,6 +123,66 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  test('reads the B2 status of a server; null when there is none', () async {
+    late List<String> command;
+    Future<CloudBackups?> fetch(int code, List<String> output) =>
+        CloudBackups.fetch(ionos, (executable, arguments, onOutput,
+            {workingDirectory}) async {
+          command = arguments;
+          output.forEach(onOutput);
+          return code;
+        });
+
+    final cloud = (await fetch(0, [
+      'Fontconfig error: No writable cache directories',
+      jsonEncode({
+        'schema': 1,
+        'lastOk': '2026-12-15T03:15:00+00:00',
+        'snapshots': 3,
+        'bytes': 1000,
+        'freeBytes': 10000000000,
+        'dumps': [
+          {'date': '2026-12-15', 'file': 'pg-shop.dump', 'bytes': 6},
+          {'date': '2026-12-15', 'file': 'other.txt', 'bytes': 1},
+        ],
+      }),
+    ]))!;
+    expect(command, ['root@h', '/usr/local/sbin/server-b2', 'status']);
+    final entry = cloud.entries.single;
+    expect((entry.name, entry.date, entry.bytes, entry.place),
+        ('shop', '2026-12-15', 6, BackupPlace.cloud));
+    expect(cloud.isStale(DateTime.utc(2026, 12, 16, 4)), isFalse);
+    expect(cloud.isStale(DateTime.utc(2026, 12, 16, 7)), isTrue);
+
+    expect(await fetch(0, ['{"schema":1,"lastOk":null}']), isNull);
+    expect(await fetch(127, ['command not found']), isNull);
+    expect(fetch(255, ['timeout']), throwsStateError);
+    expect(fetch(0, ['{"schema":2}']), throwsFormatException);
+  });
+
+  testWidgets('shows the B2 upload and its copies per project', (tester) async {
+    await pumpPanel(tester,
+        local: [dump('shop', '2026-12-15')],
+        cloud: CloudBackups(
+          lastOk: DateTime.utc(2026, 12, 10),
+          snapshots: 3,
+          bytes: 1024,
+          freeBytes: 10000000000,
+          entries: const [
+            BackupEntry(
+                kind: BackupKind.database,
+                name: 'shop',
+                place: BackupPlace.cloud,
+                source: 'new-server',
+                date: '2026-12-10',
+                file: 'pg-shop.dump'),
+          ],
+        ));
+    expect(find.textContaining('No upload since 2026-12-'), findsOneWidget);
+    expect(
+        find.textContaining('Backblaze B2: 1 database backup'), findsOneWidget);
+  });
 
   testWidgets('warns about old local copies', (tester) async {
     await pumpPanel(tester,
@@ -159,6 +224,7 @@ void main() {
             [('ionos', 'web-shop@h:/srv/sites/web-shop/repo.git')],
         scanLocalBackups: (_) async =>
             [dump('admin_shop', '2026-12-11'), dump('stray', '2026-12-11')],
+        fetchCloudBackups: (_) async => null,
         fetchServerBackups: (_) async =>
             [dump('web-shop', '2026-12-15', local: false)],
       ),

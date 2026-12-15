@@ -1849,6 +1849,7 @@ class _MyHomePageState extends State<MyHomePage> {
       siteNames: _remoteSiteNames,
       scanLocal: services.scanLocalBackups,
       fetchServer: services.fetchServerBackups,
+      fetchCloud: services.fetchCloudBackups,
     );
   }
 
