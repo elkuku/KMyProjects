@@ -56,6 +56,17 @@ const _pending = RepoStatus(
     deployRemote: 'production',
     undeployed: 2);
 
+const _withCommits = RepoStatus(
+    branch: 'master',
+    uncommitted: 0,
+    unpushed: 0,
+    deployRemote: 'production',
+    undeployed: 2,
+    undeployedCommits: [
+      GitCommit('bbbbbbb', 'Fix the cart total'),
+      GitCommit('aaaaaaa', 'Add a coupon field'),
+    ]);
+
 void main() {
   group('Deployer', () {
     late Directory tmp;
@@ -200,7 +211,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('remote: >>>=========='), findsOneWidget);
-      expect(find.text('remote: % Total    % Received % Xferd'), findsOneWidget);
+      expect(
+          find.text('remote: % Total    % Received % Xferd'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Summary'), findsOneWidget);
 
       finished.complete(0);
@@ -334,6 +346,22 @@ void main() {
       await tester.tap(deploy);
       await tester.pumpAndSettle();
       expect(find.text('Deploy Shop?'), findsOneWidget);
+    });
+
+    testWidgets('list the undeployed commits in the tooltip and the dialog',
+        (tester) async {
+      await showSite(tester, _withCommits);
+
+      final deploy = find.byTooltip('Deploy 2 commits to production:\n'
+          'bbbbbbb  Fix the cart total\n'
+          'aaaaaaa  Add a coupon field');
+      expect(deploy, findsOneWidget);
+
+      await tester.tap(deploy);
+      await tester.pumpAndSettle();
+      expect(find.text('Deploy Shop?'), findsOneWidget);
+      expect(find.text('Fix the cart total'), findsOneWidget);
+      expect(find.text('aaaaaaa'), findsOneWidget);
     });
 
     testWidgets('are small count buttons in a wide window', (tester) async {

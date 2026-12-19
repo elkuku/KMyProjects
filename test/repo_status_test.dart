@@ -65,6 +65,7 @@ void main() {
     expect(status.unpushed, 0);
     expect(status.deployRemote, 'elkuku.dev');
     expect(status.undeployed, 0);
+    expect(status.undeployedCommits, isEmpty);
     expect(status.isClean, isTrue);
     expect(describeRepoStatus(status), 'master · clean, deployed');
   });
@@ -81,6 +82,8 @@ void main() {
     expect(status.uncommitted, 2);
     expect(status.unpushed, 1);
     expect(status.undeployed, 2);
+    expect([for (final c in status.undeployedCommits) c.subject],
+        ['three', 'two']);
     expect(status.isClean, isFalse);
     expect(describeRepoStatus(status),
         'master · 2 uncommitted files · 1 unpushed commit · '

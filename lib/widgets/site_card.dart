@@ -20,6 +20,7 @@ import '../support/version_check.dart'
         ProjectVersionStatus,
         SecurityAdvisory;
 import 'repo_status_text.dart';
+import 'undeployed_commits.dart';
 import 'site_row_action.dart'
     show SiteActionBar, SiteActionPlace, SiteRowAction;
 
@@ -649,14 +650,16 @@ class _Actions extends StatelessWidget {
           1 => 'Show the uncommitted file',
           final n => 'Show the $n uncommitted files',
         };
+        final commitLines = undeployedCommitLines(status);
         final deployTooltip = status.deployRemote == null
             ? 'No deploy remote: add a git remote other than origin, e.g. a Plesk repository'
             : switch (status.undeployed) {
-                null => 'Deploy to ${status.deployRemote}',
-                0 => 'Nothing to deploy',
-                1 => 'Deploy 1 commit to ${status.deployRemote}',
-                final n => 'Deploy $n commits to ${status.deployRemote}',
-              };
+                  null => 'Deploy to ${status.deployRemote}',
+                  0 => 'Nothing to deploy',
+                  1 => 'Deploy 1 commit to ${status.deployRemote}',
+                  final n => 'Deploy $n commits to ${status.deployRemote}',
+                } +
+                (commitLines.isEmpty ? '' : ':\n$commitLines');
         final onChanges = changes ? onShowChanges : null;
         final onDeployPressed = deploy ? () => onDeploy!(status) : null;
 

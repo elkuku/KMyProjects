@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/changes_screen.dart' show monoTextStyle;
 import 'push_log_view.dart';
+import 'undeployed_commits.dart';
 import '../support/deployer.dart' show PushFunction;
 import '../support/push_log.dart';
 import '../support/repo_status.dart';
@@ -159,7 +160,8 @@ class _DeployDialogState extends State<DeployDialog> {
                   final n => ': $n new commits.',
                 }),
               ])),
-              const SizedBox(height: 4),
+              UndeployedCommitList(status: status),
+              const SizedBox(height: 8),
               const Text('The server deploys the new version after the push.'),
               if (status.uncommitted > 0)
                 _Warning(

@@ -25,6 +25,12 @@ class RepoStatus {
   /// Commits not on the deploy remote's branch, or null if there is no such branch.
   final int? undeployed;
 
+  /// The newest of the [undeployed] commits, newest first, at most [maxListedCommits].
+  final List<GitCommit> undeployedCommits;
+
+  /// How many undeployed commits [check] lists.
+  static const maxListedCommits = 30;
+
   const RepoStatus({
     required this.branch,
     required this.uncommitted,
@@ -33,6 +39,7 @@ class RepoStatus {
     this.deployRemote,
     this.deployUrl,
     this.undeployed,
+    this.undeployedCommits = const [],
   });
 
   /// The first seven characters of [commit], the short form servers report.
@@ -77,6 +84,9 @@ class RepoStatus {
     };
     final undeployed =
         chosen == null ? null : await _count(path, '$chosen/$branch..HEAD');
+    final undeployedCommits = (undeployed ?? 0) > 0
+        ? await _log(path, '$chosen/$branch..HEAD', maxListedCommits)
+        : const <GitCommit>[];
 
     return RepoStatus(
       branch: branch,
@@ -88,6 +98,7 @@ class RepoStatus {
           ? null
           : remoteList.firstWhere((remote) => remote.$1 == chosen).$2,
       undeployed: undeployed,
+      undeployedCommits: undeployedCommits,
     );
   }
 
@@ -159,6 +170,21 @@ class RepoStatus {
     return output == null ? null : int.tryParse(output);
   }
 
+  /// The commits in [range], newest first, at most [max].
+  static Future<List<GitCommit>> _log(
+      String path, String range, int max) async {
+    final output = await _git(
+        path, ['log', '--max-count=$max', '--format=%h%x09%s', range, '--']);
+    if (output == null || output.isEmpty) return const [];
+
+    return [
+      for (final line in output.split('\n'))
+        if (line.contains('\t'))
+          GitCommit(line.substring(0, line.indexOf('\t')),
+              line.substring(line.indexOf('\t') + 1)),
+    ];
+  }
+
   /// Runs git in the repository; returns the trimmed output, or null if git failed.
   static Future<String?> _git(String path, List<String> args) async {
     try {
@@ -178,6 +204,26 @@ class RepoStatus {
 
     return path;
   }
+}
+
+/// A commit as git log shows it in one line.
+class GitCommit {
+  final String shortHash;
+  final String subject;
+
+  const GitCommit(this.shortHash, this.subject);
+
+  @override
+  bool operator ==(Object other) =>
+      other is GitCommit &&
+      other.shortHash == shortHash &&
+      other.subject == subject;
+
+  @override
+  int get hashCode => Object.hash(shortHash, subject);
+
+  @override
+  String toString() => '$shortHash $subject';
 }
 
 class RepoStatusException implements Exception {
