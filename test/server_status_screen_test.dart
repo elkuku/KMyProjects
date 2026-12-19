@@ -317,6 +317,33 @@ void main() {
       expect(find.text('Sites (1)'), findsNothing);
     });
 
+    testWidgets('Sites storage lists every site\'s disk use and database',
+        (tester) async {
+      final json = _json(healthy: true);
+      json['sites'][0]['storage'] = {
+        'totalBytes': 1073741824,
+        'releasesBytes': 943718400,
+        'currentReleaseBytes': 314572800,
+        'sharedBytes': 102400,
+        'repoBytes': 4194304,
+        'releaseCount': 3,
+        'keepReleases': 3,
+        'databaseBytes': 8388608,
+      };
+      await showScreen(tester, fetch: (_) async => ServerHealth.fromJson(json));
+
+      expect(find.text('Sites storage'), findsOneWidget);
+      expect(find.text('Disk 1.00 GB · databases 8.00 MB'), findsOneWidget);
+      expect(find.text('1.00 GB · 3/3 releases · DB 8.00 MB'), findsOneWidget);
+    });
+
+    testWidgets('without storage figures there is no Sites storage section',
+        (tester) async {
+      await showScreen(tester,
+          fetch: (_) async => ServerHealth.fromJson(_json(healthy: true)));
+      expect(find.text('Sites storage'), findsNothing);
+    });
+
     testWidgets('System shows the kernel once and splits the uptime',
         (tester) async {
       final json = _json(healthy: true);

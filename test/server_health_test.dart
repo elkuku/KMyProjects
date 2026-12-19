@@ -123,6 +123,27 @@ void main() {
       expect(health.sites.single.criticals.first.time, '2026-11-26T08:50:12');
     });
 
+    test('reads a site\'s storage, and older reports without it', () {
+      expect(ServerHealth.fromJson(_report()).sites.single.storage, isNull);
+      final json = _report();
+      json['sites'][0]['storage'] = {
+        'totalBytes': 2147483648,
+        'releasesBytes': 1887436800,
+        'currentReleaseBytes': 377487360,
+        'sharedBytes': 20971520,
+        'repoBytes': 8388608,
+        'releaseCount': 5,
+        'keepReleases': 3,
+        'databaseBytes': null,
+      };
+      final storage = ServerHealth.fromJson(json).sites.single.storage!;
+      expect(storage.totalBytes, 2147483648);
+      expect(storage.releaseCount, 5);
+      expect(storage.keepReleases, 3);
+      expect(storage.databaseBytes, isNull);
+      expect(storage.extraReleases, isTrue);
+    });
+
     test('reads fail2ban details, and older reports without them', () {
       final json = _report();
       json['security']['fail2ban'] = {

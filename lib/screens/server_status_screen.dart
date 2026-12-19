@@ -8,6 +8,8 @@ import '../support/server.dart';
 import '../support/server_actions.dart';
 import '../support/server_api.dart';
 import '../support/server_health.dart';
+import '../support/server_metrics.dart' show formatBytes;
+import '../widgets/site_card.dart' show siteStorageLines;
 import '../widgets/collapsible_status.dart';
 import '../widgets/ip_address.dart';
 import '../widgets/security_dialog.dart';
@@ -369,6 +371,7 @@ class ServerStatusReport extends StatelessWidget {
       _services(),
       if (report.backup.supported) _backup(),
       if (report.mail.supported) _mail(),
+      if (report.sites.any((site) => site.storage != null)) _siteStorage(),
     ];
 
     return Padding(
@@ -475,6 +478,33 @@ class ServerStatusReport extends StatelessWidget {
           warnAt: 80,
           problemAt: 90,
         ),
+      ],
+    );
+  }
+
+  /// Every site's disk use and database size, largest first, with the sum.
+  Widget _siteStorage() {
+    final sites = [
+      for (final site in report.sites)
+        if (site.storage case final storage?) (site: site, storage: storage),
+    ]..sort((a, b) => b.storage.totalBytes.compareTo(a.storage.totalBytes));
+    final disk = sites.fold<int>(0, (sum, e) => sum + e.storage.totalBytes);
+    final db =
+        sites.fold<int>(0, (sum, e) => sum + (e.storage.databaseBytes ?? 0));
+    return _Section(
+      title: 'Sites storage',
+      subtitle: 'Disk ${formatBytes(disk)} · databases ${formatBytes(db)}',
+      children: [
+        for (final e in sites)
+          _Row(
+            label: e.site.name,
+            value: '${formatBytes(e.storage.totalBytes)} · '
+                '${e.storage.releaseCount}'
+                '${e.storage.keepReleases > 0 ? '/${e.storage.keepReleases}' : ''} '
+                '${e.storage.releaseCount == 1 ? 'release' : 'releases'} · '
+                '${e.storage.databaseBytes == null ? 'no DB' : 'DB ${formatBytes(e.storage.databaseBytes!)}'}',
+            tooltip: siteStorageLines(e.storage).join('\n'),
+          ),
       ],
     );
   }
@@ -752,7 +782,9 @@ class _Row extends StatelessWidget {
         ],
       ),
     );
-    if (onTap == null) return row;
+    if (onTap == null) {
+      return tooltip == null ? row : Tooltip(message: tooltip!, child: row);
+    }
     return Tooltip(
       message: tooltip ?? '',
       child: InkWell(

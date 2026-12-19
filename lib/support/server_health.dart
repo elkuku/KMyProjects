@@ -561,6 +561,9 @@ class SiteHealth {
   /// Matching a project to a server site uses only this id, never name/domain.
   final String? projectId;
 
+  /// Disk use of the site's folder and its database; null from an older server-health.
+  final SiteStorage? storage;
+
   const SiteHealth({
     required this.name,
     required this.domain,
@@ -575,6 +578,7 @@ class SiteHealth {
     required this.problems,
     this.criticals = const [],
     this.projectId,
+    this.storage,
   });
 
   factory SiteHealth.fromJson(Map<String, dynamic> json) {
@@ -603,8 +607,53 @@ class SiteHealth {
       // `project_id` snake_case from server-health; reject empty/invalid ids.
       projectId: Site.normalizeProjectId(_string(json['project_id'])) ??
           Site.normalizeProjectId(_string(json['projectId'])),
+      storage: json['storage'] is Map
+          ? SiteStorage.fromJson(_map(json['storage']))
+          : null,
     );
   }
+}
+
+/// A site's disk use on the server (`/srv/sites/<name>`, in disk blocks) and its
+/// PostgreSQL database size, all in bytes.
+class SiteStorage {
+  final int totalBytes;
+  final int releasesBytes;
+  final int currentReleaseBytes;
+  final int sharedBytes;
+  final int repoBytes;
+  final int releaseCount;
+
+  /// `KEEP_RELEASES` of the site: site-deploy removes older releases after a deploy.
+  final int keepReleases;
+
+  /// Null when the site has no database.
+  final int? databaseBytes;
+
+  const SiteStorage({
+    required this.totalBytes,
+    required this.releasesBytes,
+    required this.currentReleaseBytes,
+    required this.sharedBytes,
+    required this.repoBytes,
+    required this.releaseCount,
+    required this.keepReleases,
+    required this.databaseBytes,
+  });
+
+  factory SiteStorage.fromJson(Map<String, dynamic> json) => SiteStorage(
+        totalBytes: _int(json['totalBytes']),
+        releasesBytes: _int(json['releasesBytes']),
+        currentReleaseBytes: _int(json['currentReleaseBytes']),
+        sharedBytes: _int(json['sharedBytes']),
+        repoBytes: _int(json['repoBytes']),
+        releaseCount: _int(json['releaseCount']),
+        keepReleases: _int(json['keepReleases']),
+        databaseBytes: _intOrNull(json['databaseBytes']),
+      );
+
+  /// More releases than the site keeps: they go with its next deploy.
+  bool get extraReleases => keepReleases > 0 && releaseCount > keepReleases;
 }
 
 /// One CRITICAL log entry: [time] is `YYYY-MM-DDTHH:MM:SS`, [text] the whole entry in

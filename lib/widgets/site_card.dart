@@ -8,7 +8,8 @@ import '../support/local_server.dart';
 import '../support/local_versions.dart';
 import '../support/plural.dart';
 import '../support/repo_status.dart';
-import '../support/server_health.dart' show CriticalEntry, SiteHealth;
+import '../support/server_health.dart' show CriticalEntry, SiteHealth, SiteStorage;
+import '../support/server_metrics.dart' show formatBytes;
 import '../support/site.dart' show Site;
 import '../support/site_info.dart';
 import '../support/version_check.dart'
@@ -505,6 +506,15 @@ List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
       dense: compact,
       iconOnly: compact,
     ),
+    if (health.storage case final storage? when !compact)
+      InfoBadge(
+        icon: Icons.storage_outlined,
+        text: 'Disk ${formatBytes(storage.totalBytes)}'
+            '${storage.databaseBytes == null ? '' : ' · DB ${formatBytes(storage.databaseBytes!)}'}',
+        tooltip: siteStorageLines(storage).join('\n'),
+        background: storage.extraReleases ? warning.$1 : null,
+        foreground: storage.extraReleases ? warning.$2 : null,
+      ),
     if (health.critical24h > 0)
       InfoBadge(
         icon: Icons.error_outline,
@@ -526,6 +536,23 @@ List<InfoBadge> serverStatusBadges(BuildContext context, SiteHealth health,
       ),
   ];
 }
+
+/// A site's disk use, one part per line, for tooltips.
+List<String> siteStorageLines(SiteStorage storage) => [
+      'Disk on the server: ${formatBytes(storage.totalBytes)}',
+      'Releases: ${formatBytes(storage.releasesBytes)} '
+          '(${storage.releaseCount} kept'
+          '${storage.keepReleases > 0 ? ' of ${storage.keepReleases}' : ''}, '
+          'current ${formatBytes(storage.currentReleaseBytes)})',
+      'Shared files: ${formatBytes(storage.sharedBytes)}',
+      'Git repository: ${formatBytes(storage.repoBytes)}',
+      storage.databaseBytes == null
+          ? 'No database'
+          : 'Database: ${formatBytes(storage.databaseBytes!)}',
+      if (storage.extraReleases)
+        'The next deploy removes ${storage.releaseCount - storage.keepReleases} old '
+            '${storage.releaseCount - storage.keepReleases == 1 ? 'release' : 'releases'}',
+    ];
 
 /// The CRITICAL errors of [health] in full, newest first, selectable and copyable: the
 /// badge's tooltip only shows the last one on hover and can't be copied. An older
